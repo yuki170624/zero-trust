@@ -1,0 +1,166 @@
+/**
+ * ZERO TRUST - ゲーム全体の設定定数
+ * 試合時間のバランスやノイズ、クールダウンはここで一括調整する。
+ */
+
+export const TICK_RATE_HZ = 20;
+export const TICK_INTERVAL_MS = 1000 / TICK_RATE_HZ;
+
+export const TEAMS = {
+  HACKER: 'HACKER',
+  DEFENDER: 'DEFENDER',
+};
+
+export const ROLES = {
+  OPERATOR: 'OPERATOR',   // ハッカー前線 (Fighter)
+  ANALYST: 'ANALYST',     // ハッカー遠隔 (Supporter)
+  RESPONDER: 'RESPONDER', // 防衛前線 (Fighter)
+  MONITOR: 'MONITOR',     // 防衛遠隔 (Supporter)
+};
+
+export const MATCH_FORMATS = {
+  ONE_V_ONE: '1v1',
+  TWO_V_TWO: '2v2',
+};
+
+export const GAME_MODES = {
+  DATA_EXFILTRATION: 'MODE_A_DATA_EXFIL',
+  LATERAL_MOVEMENT: 'MODE_B_LATERAL_MOVE',
+  PERSISTENCE_CLEANUP: 'MODE_C_PERSISTENCE',
+  // 拡張候補（構造予約）
+  PHISHING_CAMPAIGN: 'MODE_D_PHISHING',
+  ATTACK_DEFENSE: 'MODE_E_ATTACK_DEFENSE',
+};
+
+export const DIFFICULTIES = {
+  EASY: 'EASY',
+  NORMAL: 'NORMAL',
+  HARD: 'HARD',
+};
+
+export const MINIGAME_GRADES = {
+  PERFECT: 'PERFECT',
+  GOOD: 'GOOD',
+  FAIL: 'FAIL',
+};
+
+export const MINIGAME_TYPES = {
+  COMMAND_TYPING: 'COMMAND_TYPING',
+  STREAM_TYPING: 'STREAM_TYPING',
+  MEMORIZE_TYPE: 'MEMORIZE_TYPE',
+  QUERY_CRAFTING: 'QUERY_CRAFTING',
+  CIPHER_DECODE: 'CIPHER_DECODE',
+  LOG_SPOTTING: 'LOG_SPOTTING',
+  PORT_MINE: 'PORT_MINE',
+  SYNC_TIMING: 'SYNC_TIMING',
+};
+
+export const BALANCE = {
+  // 初期セキュリティホール数（3〜6個）
+  INITIAL_HOLES_MIN: 3,
+  INITIAL_HOLES_MAX: 6,
+
+  // Vulnerability Drift（新しいホールの自然発生）
+  DRIFT_INITIAL_INTERVAL_MS: 5 * 60 * 1000, // 初期5分
+  DRIFT_MIN_INTERVAL_MS: 90 * 1000,         // 最短1分30秒
+  DRIFT_ACCELERATION_FACTOR: 0.85,          // 発生ごとに間隔を短縮
+
+  // ノイズ・発覚度（0〜100のメーター。HPではない）
+  NOISE_MAX: 100,
+  NOISE_DECAY_PER_SEC: 0.4,
+  NOISE_ALERT_THRESHOLD: 25,
+
+  // Fast vs Quiet の倍率
+  STANCE_MODIFIERS: {
+    FAST: { timeMultiplier: 0.7, noiseMultiplier: 1.6 },
+    NORMAL: { timeMultiplier: 1.0, noiseMultiplier: 1.0 },
+    QUIET: { timeMultiplier: 1.5, noiseMultiplier: 0.5 },
+  },
+
+  // ミニゲーム評価ごとの補正
+  GRADE_MODIFIERS: {
+    PERFECT: { progressMultiplier: 1.25, noiseMultiplier: 0.65, cooldownMultiplier: 0.8 },
+    GOOD: { progressMultiplier: 1.0, noiseMultiplier: 1.0, cooldownMultiplier: 1.0 },
+    FAIL: { progressMultiplier: 0.0, noiseMultiplier: 1.5, cooldownMultiplier: 1.2 },
+  },
+
+  // 2v2 Supporter 支援の基準倍率（20〜30%有利）
+  SUPPORT_TIME_REDUCTION: 0.25,
+  SUPPORT_NOISE_REDUCTION: 0.25,
+  SUPPORT_MAX_TOKENS: 3,
+  SUPPORT_TOKEN_DURATION_MS: 45 * 1000,
+
+  // クールダウン（ミリ秒）
+  COOLDOWNS: {
+    RECON: 4000,
+    EXPLOIT: 8000,
+    PLANT_FOOTHOLD: 10000,
+    LATERAL_MOVE: 7000,
+    FILE_SEARCH: 5000,
+    EXFIL_CHUNK: 6000,
+    COVER_TRACKS: 9000,
+    AUDIT_NODE: 6000,
+    PATCH_HOLE: 8000,
+    ISOLATE_NODE: 12000,
+    ISOLATE_FALSE_POSITIVE_PENALTY: 24000, // 誤隔離時の延長クールダウン
+    REMOVE_FOOTHOLD: 9000,
+    TERMINATE_SESSION: 8000,
+    VERIFICATION_SCAN_FAIL: 45000, // Verification Scan 失敗後のクールダウン
+  },
+
+  // 通信遅延許容誤差・レート制限
+  MINIGAME_LATENCY_GRACE_MS: 1500,
+  COMMAND_RATE_LIMIT_MS: 80,
+
+  // 報酬（コイン）
+  REWARD_WIN_COINS: 100,
+  REWARD_BONUS_COINS: 40,
+  REWARD_PENALTY_COINS: 25,
+};
+
+export const NODE_TYPES = {
+  WEB_SERVER: 'WEB_SERVER',
+  EMPLOYEE_PC: 'EMPLOYEE_PC',
+  MAIL_SERVER: 'MAIL_SERVER',
+  FILE_SERVER: 'FILE_SERVER',
+  AUTH_SERVER: 'AUTH_SERVER',
+  BACKUP_SERVER: 'BACKUP_SERVER',
+};
+
+export const COMMAND_TYPES = {
+  START_MINIGAME: 'START_MINIGAME',
+  MINIGAME_ACTION: 'MINIGAME_ACTION',
+  SUBMIT_MINIGAME: 'SUBMIT_MINIGAME',
+  CANCEL_MINIGAME: 'CANCEL_MINIGAME',
+  HACKER_RECON: 'HACKER_RECON',
+  HACKER_INITIAL_ACCESS: 'HACKER_INITIAL_ACCESS',
+  HACKER_PLANT_FOOTHOLD: 'HACKER_PLANT_FOOTHOLD',
+  HACKER_LATERAL_MOVE: 'HACKER_LATERAL_MOVE',
+  HACKER_FILE_SEARCH: 'HACKER_FILE_SEARCH',
+  HACKER_EXFILTRATE: 'HACKER_EXFILTRATE',
+  HACKER_COVER_TRACKS: 'HACKER_COVER_TRACKS',
+  DEFENDER_AUDIT_NODE: 'DEFENDER_AUDIT_NODE',
+  DEFENDER_PATCH_HOLE: 'DEFENDER_PATCH_HOLE',
+  DEFENDER_ISOLATE_NODE: 'DEFENDER_ISOLATE_NODE',
+  DEFENDER_RESTORE_NODE: 'DEFENDER_RESTORE_NODE',
+  DEFENDER_TERMINATE_SESSION: 'DEFENDER_TERMINATE_SESSION',
+  DEFENDER_REMOVE_FOOTHOLD: 'DEFENDER_REMOVE_FOOTHOLD',
+  DEFENDER_START_VERIFICATION_SCAN: 'DEFENDER_START_VERIFICATION_SCAN',
+  DEFENDER_COMPLETE_VERIFICATION_SCAN: 'DEFENDER_COMPLETE_VERIFICATION_SCAN',
+  TEAM_CHAT: 'TEAM_CHAT',
+  QUICK_SIGNAL: 'QUICK_SIGNAL',
+};
+
+export function isFighterRole(role) {
+  return role === ROLES.OPERATOR || role === ROLES.RESPONDER;
+}
+
+export function isSupporterRole(role) {
+  return role === ROLES.ANALYST || role === ROLES.MONITOR;
+}
+
+export function getTeamForRole(role) {
+  if (role === ROLES.OPERATOR || role === ROLES.ANALYST) return TEAMS.HACKER;
+  if (role === ROLES.RESPONDER || role === ROLES.MONITOR) return TEAMS.DEFENDER;
+  return null;
+}

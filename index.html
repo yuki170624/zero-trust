@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZERO TRUST // Cyber Offense & Defense Simulation</title>
+  <link rel="stylesheet" href="./client/styles.css" />
+</head>
+<body>
+  <!-- 1. タイトル画面 -->
+  <section id="screen-title" class="screen">
+    <div class="terminal-card">
+      <div class="os-win-header">
+        <span>ZERO_TRUST_OS // BOOT_LOADER v0.2</span>
+        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+      </div>
+      <div class="terminal-card-body">
+        <h1 class="ascii-title">ZERO TRUST</h1>
+        <p class="jp-guide">
+          現代の企業ネットワークを舞台に、ハッカーとホワイトハッカー（防衛側）がリアルタイムで攻防する対戦シミュレーションです。
+          キャラのレベルや課金強化は一切なく、プレイヤー自身の判断力・タイピング・パズル解析速度のみで勝敗が決まります。
+        </p>
+        <div class="form-grid">
+          <label for="input-nickname">プレイヤー名:</label>
+          <input type="text" id="input-nickname" class="os-input" value="Operator" maxlength="16" />
+        </div>
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button type="button" id="btn-to-lobby" class="os-btn primary">ENTER LOBBY (PRACTICE 1v1)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. ロビー画面 -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="terminal-card">
+      <div class="os-win-header">
+        <span>LOBBY // PRACTICE_MODE_SETUP</span>
+        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+      </div>
+      <div class="terminal-card-body">
+        <h2 class="ascii-title">PRACTICE 1v1 (VS COMPUTER)</h2>
+        <p class="jp-guide">
+          サーバーなしでブラウザ単体で動作するCPU対戦モードです。段階2では攻撃側（Operator）として「Mode A: Data Exfiltration（機密データ持ち出し）」をプレイできます。
+        </p>
+        <div class="form-grid">
+          <label>ゲームモード:</label>
+          <div>Mode A: Data Exfiltration（機密ファイルの特定と外部持ち出し）</div>
+
+          <label>担当ロール:</label>
+          <div>HACKER / Operator（前線攻撃担当）</div>
+
+          <label for="select-difficulty">防衛CPU難易度:</label>
+          <select id="select-difficulty" class="os-select">
+            <option value="EASY">EASY（初心者向け・対応がゆっくり）</option>
+            <option value="NORMAL" selected>NORMAL（標準的なセキュリティ監視）</option>
+            <option value="HARD">HARD（高速監査・迅速な隔離対応）</option>
+          </select>
+
+          <label for="input-seed">ワールドSEED（任意）:</label>
+          <input type="text" id="input-seed" class="os-input" placeholder="空欄ならランダム生成" />
+        </div>
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button type="button" id="btn-back-title" class="os-btn">BACK</button>
+          <button type="button" id="btn-start-briefing" class="os-btn primary">CONNECT TO BOSS</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. ブリーフィング画面 -->
+  <section id="screen-briefing" class="screen hidden">
+    <div class="terminal-card">
+      <div class="os-win-header">
+        <span>SECURE_CHANNEL // BOSS_DIRECTIVE</span>
+        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+      </div>
+      <div class="terminal-card-body">
+        <div class="briefing-terminal" id="briefing-term-text"></div>
+        <div id="briefing-directive" class="directive-box hidden">
+          <p class="jp-guide"><strong>【BOSSからの指令】</strong></p>
+          <p class="jp-guide" id="brief-mission-text"></p>
+          <p class="jp-guide" style="color:var(--fg-warn);">制限事項: <span id="brief-restriction-text"></span></p>
+          <p class="jp-guide">ボーナス条件: <span id="brief-bonus-text"></span></p>
+        </div>
+        <button type="button" id="btn-launch-match" class="os-btn primary" disabled>LAUNCH CONSOLE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. メイン試合画面（PCデスクトップUI） -->
+  <section id="screen-game" class="screen hidden">
+    <header class="top-status-bar">
+      <div class="status-group">
+        <strong>ZERO TRUST // OPERATOR</strong>
+        <span>TIME: <strong id="hud-time">00:00</strong></span>
+        <span>NODE: <strong id="hud-location">EXTERNAL_RELAY</strong></span>
+      </div>
+      <div class="status-group">
+        <div class="noise-meter">
+          <span>NOISE (発覚度):</span>
+          <div class="noise-track"><div id="hud-noise-fill" class="noise-fill"></div></div>
+          <strong id="hud-noise-val">0%</strong>
+        </div>
+        <button type="button" id="btn-toggle-help" class="os-btn">操作ガイド</button>
+        <button type="button" class="os-btn btn-mute-toggle">SOUND: ON</button>
+      </div>
+    </header>
+
+    <main id="desktop-workspace" class="desktop-workspace">
+      <!-- ウィンドウ1: ネットワークマップ -->
+      <div class="os-window" data-win-id="win-map" data-win-title="NETWORK_MAP" style="left:12px; top:12px; width:760px; height:440px;">
+        <div class="os-win-header">
+          <span>NETWORK_MAP // CORP.LOCAL (10.0.0.0/16)</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body">
+          <div id="selected-node-summary" class="jp-guide" style="margin-top:0;">ノードをクリックして選択してください。</div>
+          <svg id="network-svg" class="net-svg" viewBox="0 0 760 360"></svg>
+        </div>
+      </div>
+
+      <!-- ウィンドウ2: 現在の目的（BOSS指令） -->
+      <div class="os-window" data-win-id="win-mission" data-win-title="CURRENT_OBJECTIVES" style="left:784px; top:12px; width:440px; height:220px;">
+        <div class="os-win-header">
+          <span>CURRENT_OBJECTIVES // BOSS</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body">
+          <div id="objectives-list"></div>
+          <div id="mission-hint-box" class="mg-hint-box" style="margin-top:8px;"></div>
+          <div id="mission-rule-box" class="jp-guide" style="font-size:12px;"></div>
+        </div>
+      </div>
+
+      <!-- ウィンドウ3: アクション制御＆日本語説明パネル -->
+      <div class="os-window" data-win-id="win-actions" data-win-title="ACTION_CONTROL" style="left:784px; top:242px; width:440px; height:360px;">
+        <div class="os-win-header">
+          <span>ACTION_CONTROL // SKILL_DESC</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body">
+          <div class="action-buttons" id="action-buttons"></div>
+          <div class="desc-panel">
+            <strong id="action-desc-title" style="color:var(--fg-diagram);"></strong>
+            <p id="action-desc-body" class="jp-guide"></p>
+            <div id="action-desc-risk" style="font-size:12px; color:var(--fg-warn);"></div>
+          </div>
+          <div class="stance-row">
+            <button type="button" class="os-btn" data-stance="QUIET">QUIET (低ノイズ)</button>
+            <button type="button" class="os-btn selected" data-stance="NORMAL">NORMAL</button>
+            <button type="button" class="os-btn" data-stance="FAST">FAST (高速/高ノイズ)</button>
+          </div>
+          <button type="button" id="btn-exec-action" class="os-btn primary" style="width:100%;">EXECUTE SELECTED ACTION</button>
+        </div>
+      </div>
+
+      <!-- ウィンドウ4: ターミナルログ -->
+      <div class="os-window" data-win-id="win-terminal" data-win-title="TERMINAL_LOG" style="left:12px; top:462px; width:460px; height:190px;">
+        <div class="os-win-header">
+          <span>TERMINAL_LOG // STDOUT</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body terminal-output" id="terminal-log-output"></div>
+      </div>
+
+      <!-- ウィンドウ5: ファイルエクスプローラー -->
+      <div class="os-window" data-win-id="win-files" data-win-title="FILE_EXPLORER" style="left:482px; top:462px; width:290px; height:190px;">
+        <div class="os-win-header">
+          <span>FILE_EXPLORER // FS-CORE-01</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body">
+          <div id="file-explorer-status" class="jp-guide" style="font-size:12px; margin-top:0;"></div>
+          <table class="file-table">
+            <thead>
+              <tr><th>FILE</th><th>SIZE</th><th>TAG</th></tr>
+            </thead>
+            <tbody id="file-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ウィンドウ6: 操作ガイド（最小化状態で起動、ボタンで即表示） -->
+      <div class="os-window minimized" data-win-id="win-help" data-win-title="HOW_TO_PLAY" style="left:220px; top:80px; width:520px; height:320px;">
+        <div class="os-win-header">
+          <span>HOW_TO_PLAY // 攻略手順ガイド</span>
+          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+        </div>
+        <div class="os-win-body">
+          <p class="jp-guide"><strong>Mode A: Data Exfiltration の基本手順</strong></p>
+          <ol class="jp-guide" style="padding-left:20px;">
+            <li><strong>Port Scan:</strong> マップ左側の <code>web-01</code> または <code>mail-01</code>（ENTRY）を選択してスキャンし、セキュリティホールを発見します。</li>
+            <li><strong>Initial Access:</strong> ホールが見つかったノードで初期侵入を実行します。</li>
+            <li><strong>Lateral Move:</strong> 白い線でつながる隣接ノード（<code>pc-01</code> や <code>pc-02</code>）を経由し、<code>file-01</code>（fs-core-01）へ移動します。</li>
+            <li><strong>File Query:</strong> <code>file-01</code> 上でクエリを実行し、BOSS指令の部門・年度に合致する機密ファイルを特定します。</li>
+            <li><strong>Exfiltrate:</strong> 特定したファイルを外部へ持ち出し（4/4チャンク完了）すれば勝利です。</li>
+          </ol>
+        </div>
+      </div>
+    </main>
+
+    <footer class="os-taskbar">
+      <div class="taskbar-windows" id="taskbar-windows"></div>
+      <div id="taskbar-clock">00:00:00</div>
+    </footer>
+  </section>
+
+  <!-- 5. リザルト画面 -->
+  <section id="screen-result" class="screen hidden">
+    <div class="terminal-card">
+      <div class="os-win-header">
+        <span>MATCH_RESULT // DEBRIEFING</span>
+      </div>
+      <div class="terminal-card-body">
+        <h2 class="ascii-title" id="result-headline">RESULT</h2>
+        <div class="form-grid">
+          <div>クリア時間:</div><strong id="result-time">00:00</strong>
+          <div>最大発覚度 (Noise):</div><strong id="result-noise">0%</strong>
+          <div>BOSS評価ランク:</div><strong id="result-rank">A</strong>
+          <div>獲得報酬:</div><strong id="result-coins">100 COINS</strong>
+        </div>
+        <div class="directive-box">
+          <p class="jp-guide"><strong>【BOSSからの評価コメント】</strong></p>
+          <p class="jp-guide" id="result-boss-comment"></p>
+        </div>
+        <div style="display:flex; gap:10px;">
+          <button type="button" id="btn-result-lobby" class="os-btn">LOBBY</button>
+          <button type="button" id="btn-result-rematch" class="os-btn primary">PLAY AGAIN</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ミニゲームモーダル -->
+  <div id="mg-modal" class="mg-overlay hidden"></div>
+
+  <!-- 静かな通知ポップアップ -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="./client/main.js"></script>
+</body>
+</html>

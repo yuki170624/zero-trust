@@ -1,0 +1,588 @@
+/* ZERO TRUST - フラット・等幅フォント・実機端末風UI（ハッカー初期スキン） */
+:root {
+  --bg-desktop: #050805;
+  --bg-panel: #0a100a;
+  --bg-header: #101b10;
+  --fg-primary: #22c55e;
+  --fg-muted: #15803d;
+  --fg-diagram: #f8fafc;
+  --fg-warn: #facc15;
+  --fg-danger: #ef4444;
+  --border-color: #22c55e;
+  --font-mono: Consolas, Menlo, "Courier New", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-desktop);
+  color: var(--fg-primary);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow: hidden;
+  user-select: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 共通ボタン・入力 */
+.os-btn {
+  background: var(--bg-panel);
+  color: var(--fg-primary);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.os-btn:hover:not(:disabled) {
+  background: var(--fg-primary);
+  color: var(--bg-desktop);
+}
+
+.os-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.os-btn.primary {
+  font-weight: bold;
+  border-width: 2px;
+}
+
+.os-btn.selected {
+  background: var(--fg-primary);
+  color: var(--bg-desktop);
+  font-weight: bold;
+}
+
+.os-input,
+.os-select {
+  background: #020402;
+  color: var(--fg-diagram);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  padding: 6px 10px;
+}
+
+.os-input:focus,
+.os-select:focus {
+  outline: 1px solid var(--fg-diagram);
+}
+
+.jp-guide {
+  color: var(--fg-diagram);
+  font-size: 14px;
+  margin: 6px 0;
+}
+
+/* スクリーン切り替え */
+.screen {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.terminal-card {
+  width: 100%;
+  max-width: 760px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+}
+
+.terminal-card-body {
+  padding: 20px;
+}
+
+.ascii-title {
+  color: var(--fg-diagram);
+  font-size: 22px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  margin: 0 0 8px 0;
+  border-bottom: 1px solid var(--fg-muted);
+  padding-bottom: 8px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.briefing-terminal {
+  background: #020402;
+  border: 1px solid var(--fg-muted);
+  padding: 12px;
+  min-height: 90px;
+  margin-bottom: 14px;
+  white-space: pre-wrap;
+}
+
+.cursor-blink {
+  display: inline-block;
+  width: 8px;
+  height: 15px;
+  background: var(--fg-primary);
+  vertical-align: middle;
+  animation: blinkStep 1s steps(1) infinite;
+}
+
+@keyframes blinkStep {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.directive-box {
+  border: 1px solid var(--border-color);
+  padding: 12px;
+  background: #060b06;
+  margin-bottom: 16px;
+}
+
+/* デスクトップ画面全体 */
+#screen-game {
+  padding: 0;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.top-status-bar {
+  height: 36px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.status-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.noise-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.noise-track {
+  width: 110px;
+  height: 12px;
+  border: 1px solid var(--fg-diagram);
+  background: #020402;
+}
+
+.noise-fill {
+  height: 100%;
+  background: var(--fg-primary);
+  width: 0%;
+}
+
+.noise-fill.warn {
+  background: var(--fg-warn);
+}
+
+.noise-fill.danger {
+  background: var(--fg-danger);
+}
+
+.desktop-workspace {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, rgba(34, 197, 94, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(34, 197, 94, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* OSウィンドウ */
+.os-window {
+  position: absolute;
+  background: var(--bg-panel);
+  border: 1px solid var(--fg-muted);
+  display: flex;
+  flex-direction: column;
+}
+
+.os-window.active-window {
+  border-color: var(--fg-diagram);
+}
+
+.os-window.minimized {
+  display: none;
+}
+
+.os-win-header {
+  height: 28px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: move;
+  font-size: 12px;
+  font-weight: bold;
+  color: var(--fg-diagram);
+  flex-shrink: 0;
+}
+
+.os-win-btn {
+  background: transparent;
+  color: var(--fg-primary);
+  border: 1px solid var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.os-win-btn:hover {
+  background: var(--fg-primary);
+  color: var(--bg-desktop);
+}
+
+.os-win-body {
+  padding: 10px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* ネットワークマップ SVG */
+.net-svg {
+  width: 100%;
+  height: 360px;
+  background: #030603;
+  border: 1px solid var(--fg-muted);
+}
+
+.net-edge {
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  opacity: 0.65;
+}
+
+.net-node {
+  cursor: pointer;
+}
+
+.net-node-rect {
+  fill: #070d07;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+
+.net-node.is-selected .net-node-rect {
+  stroke: var(--fg-primary);
+  stroke-width: 3;
+}
+
+.net-node.is-current .net-node-rect {
+  fill: #0f2914;
+}
+
+.net-node.is-isolated .net-node-rect {
+  stroke: var(--fg-danger);
+  stroke-dasharray: 4 2;
+}
+
+.net-node-label {
+  fill: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.net-node-sub {
+  fill: var(--fg-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* アクション制御パネル */
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.stance-row {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.desc-panel {
+  border: 1px solid var(--fg-muted);
+  background: #040804;
+  padding: 8px;
+  margin-bottom: 10px;
+}
+
+.objective-item {
+  padding: 4px 0;
+  color: var(--fg-diagram);
+}
+
+.objective-item.done {
+  color: var(--fg-primary);
+}
+
+/* ターミナルログ */
+.terminal-output {
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-warn {
+  color: var(--fg-warn);
+}
+
+.log-danger {
+  color: var(--fg-danger);
+}
+
+/* ファイルエクスプローラー */
+.file-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.file-table th,
+.file-table td {
+  border-bottom: 1px solid #142814;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.file-row-target {
+  color: var(--fg-warn);
+  font-weight: bold;
+}
+
+/* タスクバー */
+.os-taskbar {
+  height: 34px;
+  background: var(--bg-header);
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+
+.taskbar-windows {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.taskbar-win-btn {
+  background: var(--bg-panel);
+  color: var(--fg-diagram);
+  border: 1px solid var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.taskbar-win-btn.is-minimized {
+  opacity: 0.55;
+}
+
+/* ミニゲームモーダル */
+.mg-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+
+.mg-dialog {
+  width: 92%;
+  max-width: 620px;
+  background: var(--bg-panel);
+  border: 2px solid var(--fg-diagram);
+}
+
+.mg-body {
+  padding: 14px;
+}
+
+.mg-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 14px 0;
+}
+
+.mg-timer-track {
+  flex: 1;
+  height: 10px;
+  border: 1px solid var(--fg-primary);
+  background: #020402;
+}
+
+.mg-timer-fill {
+  height: 100%;
+  background: var(--fg-primary);
+}
+
+.mg-code-box {
+  background: #020402;
+  border: 1px solid var(--fg-primary);
+  color: var(--fg-diagram);
+  padding: 10px;
+  font-size: 15px;
+  margin-bottom: 10px;
+  user-select: none;
+}
+
+.mg-hint-box {
+  color: var(--fg-warn);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.mg-form-row {
+  display: flex;
+  gap: 8px;
+}
+
+.mg-form-row .os-input {
+  flex: 1;
+}
+
+.mg-log-box {
+  max-height: 180px;
+  overflow-y: auto;
+  background: #020402;
+  border: 1px solid var(--fg-muted);
+  padding: 8px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.mg-log-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mg-log-choice {
+  text-align: left;
+  background: #020402;
+  color: var(--fg-diagram);
+  border: 1px solid var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.mg-log-choice:hover {
+  border-color: var(--fg-primary);
+  background: #0c1a0c;
+}
+
+.mg-port-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mg-port-cell {
+  background: #020402;
+  color: var(--fg-diagram);
+  border: 1px solid var(--fg-primary);
+  font-family: var(--font-mono);
+  padding: 10px 4px;
+  cursor: pointer;
+}
+
+.mg-port-cell.is-open {
+  background: #0f2914;
+  color: var(--fg-primary);
+  cursor: default;
+}
+
+.mg-sync-track {
+  position: relative;
+  height: 28px;
+  background: #020402;
+  border: 1px solid var(--fg-primary);
+}
+
+.mg-sync-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(248, 250, 252, 0.2);
+  border-left: 2px solid var(--fg-diagram);
+  border-right: 2px solid var(--fg-diagram);
+}
+
+.mg-sync-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--fg-warn);
+}
+
+/* 通知ポップアップ（静かなテキスト通知） */
+.toast-container {
+  position: fixed;
+  right: 14px;
+  bottom: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 800;
+  pointer-events: none;
+}
+
+.os-toast {
+  background: var(--bg-header);
+  border: 1px solid var(--fg-diagram);
+  padding: 8px 12px;
+  max-width: 340px;
+  font-size: 12px;
+}
+
+.os-toast.warn {
+  border-color: var(--fg-warn);
+}

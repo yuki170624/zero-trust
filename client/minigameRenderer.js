@@ -10,6 +10,7 @@ export class MinigameRenderer {
     this.modalEl = modalEl;
     this.handlers = handlers; // { onSubmit(minigameId, answer), onStepAction(minigameId, payload), onCancel() }
     this.currentId = null;
+    this.lastPortMineSig = '';
     this.rafId = null;
     this.syncPos = 0;
     this.syncDir = 1;
@@ -18,6 +19,7 @@ export class MinigameRenderer {
 
   clear() {
     this.currentId = null;
+    this.lastPortMineSig = '';
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -38,7 +40,7 @@ export class MinigameRenderer {
 
     this.modalEl.classList.remove('hidden');
 
-    // 同じミニゲームセッションなら経過バーだけ更新（入力欄のフォーカスを奪わない）
+    // 同じミニゲームセッションなら経過バーと差分だけ更新（クリックや入力フォーカスを邪魔しない）
     if (this.currentId === mg.id) {
       const bar = this.modalEl.querySelector('.mg-timer-fill');
       const timeText = this.modalEl.querySelector('.mg-timer-text');
@@ -55,6 +57,7 @@ export class MinigameRenderer {
     }
 
     this.currentId = mg.id;
+    this.lastPortMineSig = '';
     if (this.rafId) cancelAnimationFrame(this.rafId);
     if (this.memorizeTimer) clearTimeout(this.memorizeTimer);
 
@@ -233,6 +236,10 @@ export class MinigameRenderer {
 
   _updatePortMineGrid(mg) {
     const p = mg.clientPayload || {};
+    const sig = JSON.stringify(p.revealedCells || []) + '|' + Boolean(p.hitMine);
+    if (sig === this.lastPortMineSig) return;
+    this.lastPortMineSig = sig;
+
     const gridEl = this.modalEl.querySelector('#mg-port-grid');
     const statusEl = this.modalEl.querySelector('#mg-port-status');
     if (!gridEl || !statusEl) return;

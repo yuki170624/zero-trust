@@ -180,11 +180,19 @@ export class GameEngine {
       return { ok: false, error: 'UNKNOWN_PLAYER' };
     }
 
-    // レート制限
-    if (this.elapsedMs - player.lastCommandMs < BALANCE.COMMAND_RATE_LIMIT_MS) {
-      return { ok: false, error: 'RATE_LIMITED' };
+    // レート制限（ミニゲーム提出・途中操作・検証完了は直後のアクション実行を阻害しないよう除外）
+    const bypassRateLimit =
+      type === COMMAND_TYPES.SUBMIT_MINIGAME ||
+      type === COMMAND_TYPES.MINIGAME_ACTION ||
+      type === COMMAND_TYPES.CANCEL_MINIGAME ||
+      type === COMMAND_TYPES.DEFENDER_COMPLETE_VERIFICATION_SCAN;
+
+    if (!bypassRateLimit) {
+      if (this.elapsedMs - player.lastCommandMs < BALANCE.COMMAND_RATE_LIMIT_MS) {
+        return { ok: false, error: 'RATE_LIMITED' };
+      }
+      player.lastCommandMs = this.elapsedMs;
     }
-    player.lastCommandMs = this.elapsedMs;
 
     // チームチャット・クイックシグナル
     if (type === COMMAND_TYPES.TEAM_CHAT) {

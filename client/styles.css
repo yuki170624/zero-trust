@@ -276,7 +276,7 @@ body {
 /* ネットワークマップ SVG */
 .net-svg {
   width: 100%;
-  height: 360px;
+  height: 300px;
   background: #030603;
   border: 1px solid var(--fg-muted);
 }

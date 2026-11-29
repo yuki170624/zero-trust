@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZERO TRUST // Cyber Offense & Defense Simulation</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261129-3" />
 </head>
 <body>
   <!-- 1. タイトル画面 -->
   <section id="screen-title" class="screen">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>ZERO_TRUST_OS // BOOT_LOADER v0.2</span>
+        <span>ZERO_TRUST_OS // BOOT_LOADER v0.2.1</span>
         <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
       </div>
       <div class="terminal-card-body">
@@ -109,19 +109,19 @@
 
     <main id="desktop-workspace" class="desktop-workspace">
       <!-- ウィンドウ1: ネットワークマップ -->
-      <div class="os-window" data-win-id="win-map" data-win-title="NETWORK_MAP" style="left:12px; top:12px; width:760px; height:440px;">
+      <div class="os-window" data-win-id="win-map" data-win-title="NETWORK_MAP" style="left:10px; top:10px; width:530px; height:390px;">
         <div class="os-win-header">
           <span>NETWORK_MAP // CORP.LOCAL (10.0.0.0/16)</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
         </div>
         <div class="os-win-body">
-          <div id="selected-node-summary" class="jp-guide" style="margin-top:0;">ノードをクリックして選択してください。</div>
+          <div id="selected-node-summary" class="jp-guide" style="margin-top:0; font-size:12px;">ノードをクリックして選択してください。</div>
           <svg id="network-svg" class="net-svg" viewBox="0 0 760 360"></svg>
         </div>
       </div>
 
       <!-- ウィンドウ2: 現在の目的（BOSS指令） -->
-      <div class="os-window" data-win-id="win-mission" data-win-title="CURRENT_OBJECTIVES" style="left:784px; top:12px; width:440px; height:220px;">
+      <div class="os-window" data-win-id="win-mission" data-win-title="CURRENT_OBJECTIVES" style="left:548px; top:10px; width:390px; height:210px;">
         <div class="os-win-header">
           <span>CURRENT_OBJECTIVES // BOSS</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
@@ -134,7 +134,7 @@
       </div>
 
       <!-- ウィンドウ3: アクション制御＆日本語説明パネル -->
-      <div class="os-window" data-win-id="win-actions" data-win-title="ACTION_CONTROL" style="left:784px; top:242px; width:440px; height:360px;">
+      <div class="os-window" data-win-id="win-actions" data-win-title="ACTION_CONTROL" style="left:548px; top:228px; width:390px; height:365px;">
         <div class="os-win-header">
           <span>ACTION_CONTROL // SKILL_DESC</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
@@ -143,20 +143,20 @@
           <div class="action-buttons" id="action-buttons"></div>
           <div class="desc-panel">
             <strong id="action-desc-title" style="color:var(--fg-diagram);"></strong>
-            <p id="action-desc-body" class="jp-guide"></p>
+            <p id="action-desc-body" class="jp-guide" style="font-size:13px;"></p>
             <div id="action-desc-risk" style="font-size:12px; color:var(--fg-warn);"></div>
           </div>
           <div class="stance-row">
-            <button type="button" class="os-btn" data-stance="QUIET">QUIET (低ノイズ)</button>
+            <button type="button" class="os-btn" data-stance="QUIET">QUIET</button>
             <button type="button" class="os-btn selected" data-stance="NORMAL">NORMAL</button>
-            <button type="button" class="os-btn" data-stance="FAST">FAST (高速/高ノイズ)</button>
+            <button type="button" class="os-btn" data-stance="FAST">FAST</button>
           </div>
           <button type="button" id="btn-exec-action" class="os-btn primary" style="width:100%;">EXECUTE SELECTED ACTION</button>
         </div>
       </div>
 
       <!-- ウィンドウ4: ターミナルログ -->
-      <div class="os-window" data-win-id="win-terminal" data-win-title="TERMINAL_LOG" style="left:12px; top:462px; width:460px; height:190px;">
+      <div class="os-window" data-win-id="win-terminal" data-win-title="TERMINAL_LOG" style="left:10px; top:408px; width:265px; height:185px;">
         <div class="os-win-header">
           <span>TERMINAL_LOG // STDOUT</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
@@ -165,7 +165,7 @@
       </div>
 
       <!-- ウィンドウ5: ファイルエクスプローラー -->
-      <div class="os-window" data-win-id="win-files" data-win-title="FILE_EXPLORER" style="left:482px; top:462px; width:290px; height:190px;">
+      <div class="os-window" data-win-id="win-files" data-win-title="FILE_EXPLORER" style="left:283px; top:408px; width:257px; height:185px;">
         <div class="os-win-header">
           <span>FILE_EXPLORER // FS-CORE-01</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
@@ -181,8 +181,8 @@
         </div>
       </div>
 
-      <!-- ウィンドウ6: 操作ガイド（最小化状態で起動、ボタンで即表示） -->
-      <div class="os-window minimized" data-win-id="win-help" data-win-title="HOW_TO_PLAY" style="left:220px; top:80px; width:520px; height:320px;">
+      <!-- ウィンドウ6: 操作ガイド -->
+      <div class="os-window minimized" data-win-id="win-help" data-win-title="HOW_TO_PLAY" style="left:140px; top:60px; width:520px; height:320px;">
         <div class="os-win-header">
           <span>HOW_TO_PLAY // 攻略手順ガイド</span>
           <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
@@ -238,6 +238,6 @@
   <!-- 静かな通知ポップアップ -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="./main.js?v=20261129-3"></script>
 </body>
 </html>

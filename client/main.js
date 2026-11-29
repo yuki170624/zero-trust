@@ -15,6 +15,8 @@ import { sound } from './audio.js';
 import { DesktopWindowManager } from './windowManager.js';
 import { MinigameRenderer } from './minigameRenderer.js';
 
+const NEWLINE = String.fromCharCode(10);
+
 /**
  * 行動メニュー定義（ラベルは英語、説明パネルは日本語）
  */
@@ -107,9 +109,17 @@ class ZeroTrustClientApp {
       selectedNodeId: 'web-01',
       selectedActionId: 'RECON',
       stance: 'NORMAL',
-      pendingAction: null, // { action, nodeId, stance }
+      pendingAction: null,
       seenEventSeq: 0,
-      typedLogIds: new Set(),
+    };
+
+    // DOM再描画の無駄な上書き（クリック抜け）を防ぐキャッシュ
+    this.renderCache = {
+      mapSig: '',
+      objSig: '',
+      filesSig: '',
+      logsSig: '',
+      actionButtonsMounted: false,
     };
 
     this.engine = null;
@@ -153,7 +163,6 @@ class ZeroTrustClientApp {
   }
 
   _bindGlobalEvents() {
-    // Title -> Lobby
     document.getElementById('btn-to-lobby').addEventListener('click', () => {
       sound.uiClick();
       const nick = document.getElementById('input-nickname').value.trim();
@@ -161,7 +170,6 @@ class ZeroTrustClientApp {
       this._showScreen('LOBBY');
     });
 
-    // Lobby -> Briefing
     document.getElementById('btn-start-briefing').addEventListener('click', () => {
       sound.uiClick();
       this.state.difficulty = document.getElementById('select-difficulty').value;
@@ -176,14 +184,12 @@ class ZeroTrustClientApp {
       this._showScreen('TITLE');
     });
 
-    // Briefing -> Game
     document.getElementById('btn-launch-match').addEventListener('click', () => {
       sound.success();
       this._showScreen('GAME');
       this._startSimulationLoop();
     });
 
-    // Result -> Lobby / Rematch
     document.getElementById('btn-result-lobby').addEventListener('click', () => {
       sound.uiClick();
       this._stopSimulationLoop();
@@ -198,7 +204,6 @@ class ZeroTrustClientApp {
       this._playBriefingSequence();
     });
 
-    // Mute buttons
     document.querySelectorAll('.btn-mute-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
         const muted = sound.toggleMute();
@@ -208,13 +213,11 @@ class ZeroTrustClientApp {
       });
     });
 
-    // Help toggle
     document.getElementById('btn-toggle-help').addEventListener('click', () => {
       sound.uiClick();
       this.winManager.restore('win-help');
     });
 
-    // Stance buttons
     document.querySelectorAll('[data-stance]').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.uiClick();
@@ -223,7 +226,6 @@ class ZeroTrustClientApp {
       });
     });
 
-    // Execute Action button
     document.getElementById('btn-exec-action').addEventListener('click', () => {
       sound.uiClick();
       this._initiateSelectedAction();
@@ -244,7 +246,10 @@ class ZeroTrustClientApp {
     this.state.stance = 'NORMAL';
     this.state.pendingAction = null;
     this.state.seenEventSeq = 0;
-    this.state.typedLogIds.clear();
+    this.renderCache.mapSig = '';
+    this.renderCache.objSig = '';
+    this.renderCache.filesSig = '';
+    this.renderCache.logsSig = '';
 
     this.engine = new GameEngine({
       seed,
@@ -274,11 +279,11 @@ class ZeroTrustClientApp {
     launchBtn.disabled = true;
 
     const lines = [
-      `> ESTABLISHING TOR CIRCUIT... [OK]`,
+      '> ESTABLISHING TOR CIRCUIT... [OK]',
       `> SEED: ${this.engine.seed} | MODE: ${view.mission.title}`,
-      `> INCOMING ENCRYPTED PACKET FROM [BOSS]...`,
-      `> DECRYPTING... [OK]`,
-    ].join('\n');
+      '> INCOMING ENCRYPTED PACKET FROM [BOSS]...',
+      '> DECRYPTING... [OK]',
+    ].join(NEWLINE);
 
     let idx = 0;
     termEl.textContent = '';
@@ -344,7 +349,11 @@ class ZeroTrustClientApp {
       if (ev.seq <= this.state.seenEventSeq) continue;
       this.state.seenEventSeq = ev.seq;
 
-      if (ev.type === 'OBJECTIVE_COMPLETED') {
+      if (ev.type === 'MINIGAME_TIMEOUT' && ev.payload.playerId === 'p-hacker') {
+        if (this.state.pendingAction) {
+          this._applyPendingActionWithGrade('FAIL');
+        }
+      } else if (ev.type === 'OBJECTIVE_COMPLETED') {
         sound.success();
         this._pushToast('任務目標を1つ達成しました。', false);
       } else if (ev.type === 'DEFENDER_NODE_ISOLATED' || ev.type === 'DEFENDER_SESSIONS_TERMINATED') {
@@ -499,7 +508,6 @@ class ZeroTrustClientApp {
     const view = this.engine.getViewFor('p-hacker');
     if (!view) return;
 
-    // トップバー
     document.getElementById('hud-time').textContent = formatDuration(view.elapsedMs);
     document.getElementById('hud-noise-val').textContent = `${view.noise.toFixed(0)}%`;
     const noiseFill = document.getElementById('hud-noise-fill');
@@ -509,18 +517,28 @@ class ZeroTrustClientApp {
     const curNode = view.nodes.find((n) => n.id === view.hackerCurrentNodeId);
     document.getElementById('hud-location').textContent = curNode ? curNode.hostname : 'EXTERNAL_RELAY';
 
-    // 各ウィンドウ描画
     this._renderNetworkMap(view);
     this._renderObjectives(view);
     this._renderActionPanel(view);
     this._renderFileExplorer(view);
     this._renderTerminalLogs(view);
 
-    // ミニゲームモーダル更新
     this.mgRenderer.render(view.activeMinigame, view.elapsedMs);
   }
 
   _renderNetworkMap(view) {
+    const sig =
+      this.state.selectedNodeId +
+      '|' +
+      (view.hackerCurrentNodeId || '') +
+      '|' +
+      view.nodes
+        .map((n) => `${n.id}:${n.isolated ? 1 : 0}:${n.activeSessions}:${n.holes.length}:${n.footholds.length}`)
+        .join(',');
+
+    if (sig === this.renderCache.mapSig) return;
+    this.renderCache.mapSig = sig;
+
     const svg = document.getElementById('network-svg');
     const nodeMap = new Map(view.nodes.map((n) => [n.id, n]));
     const drawnEdges = new Set();
@@ -590,6 +608,10 @@ class ZeroTrustClientApp {
   }
 
   _renderObjectives(view) {
+    const sig = JSON.stringify(view.mission.objectives);
+    if (sig === this.renderCache.objSig) return;
+    this.renderCache.objSig = sig;
+
     const listEl = document.getElementById('objectives-list');
     listEl.innerHTML = view.mission.objectives
       .map(
@@ -611,19 +633,31 @@ class ZeroTrustClientApp {
     const btnsEl = document.getElementById('action-buttons');
     const cds = view?.self?.cooldowns || {};
 
-    btnsEl.innerHTML = HACKER_ACTIONS.map((a) => {
-      const rem = cds[a.cooldownKey] || 0;
-      const sel = a.id === this.state.selectedActionId ? ' selected' : '';
-      const cdLabel = rem > 0 ? ` (${(rem / 1000).toFixed(1)}s)` : '';
-      return `<button type="button" class="os-btn${sel}" data-act-id="${a.id}">${a.label}${cdLabel}</button>`;
-    }).join('');
+    // ボタンDOMは初回だけ生成し、以降はテキストとクラスのみ更新（クリック抜け防止）
+    if (!this.renderCache.actionButtonsMounted) {
+      btnsEl.innerHTML = '';
+      for (const a of HACKER_ACTIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'os-btn';
+        btn.dataset.actId = a.id;
+        btn.addEventListener('click', () => {
+          sound.uiClick();
+          this.state.selectedActionId = a.id;
+          this._renderActionPanel();
+        });
+        btnsEl.appendChild(btn);
+      }
+      this.renderCache.actionButtonsMounted = true;
+    }
 
     btnsEl.querySelectorAll('[data-act-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sound.uiClick();
-        this.state.selectedActionId = btn.dataset.actId;
-        this._renderActionPanel();
-      });
+      const a = HACKER_ACTIONS.find((item) => item.id === btn.dataset.actId);
+      if (!a) return;
+      const rem = cds[a.cooldownKey] || 0;
+      const cdLabel = rem > 0 ? ` (${(rem / 1000).toFixed(1)}s)` : '';
+      btn.textContent = `${a.label}${cdLabel}`;
+      btn.classList.toggle('selected', a.id === this.state.selectedActionId);
     });
 
     document.querySelectorAll('[data-stance]').forEach((btn) => {
@@ -637,6 +671,10 @@ class ZeroTrustClientApp {
   }
 
   _renderFileExplorer(view) {
+    const sig = JSON.stringify(view.hackerFiles || null);
+    if (sig === this.renderCache.filesSig) return;
+    this.renderCache.filesSig = sig;
+
     const tbody = document.getElementById('file-table-body');
     const statusEl = document.getElementById('file-explorer-status');
     const hf = view.hackerFiles;
@@ -665,6 +703,11 @@ class ZeroTrustClientApp {
   }
 
   _renderTerminalLogs(view) {
+    const lastId = view.logs.length > 0 ? view.logs[view.logs.length - 1].id : 'empty';
+    const sig = `${view.logs.length}:${lastId}`;
+    if (sig === this.renderCache.logsSig) return;
+    this.renderCache.logsSig = sig;
+
     const outEl = document.getElementById('terminal-log-output');
     const html = view.logs
       .map((l) => {
@@ -699,7 +742,6 @@ class ZeroTrustClientApp {
     document.getElementById('result-time').textContent = formatDuration(view.elapsedMs);
     document.getElementById('result-noise').textContent = `${view.maxNoiseReached}%`;
 
-    // BOSSの評価とコイン計算
     let rank = 'C';
     let bossComment = '任務失敗だ。防衛側の対応速度を見誤ったな。';
     let coins = 0;

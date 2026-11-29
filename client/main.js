@@ -278,8 +278,7 @@ class ZeroTrustClientApp {
       `> SEED: ${this.engine.seed} | MODE: ${view.mission.title}`,
       `> INCOMING ENCRYPTED PACKET FROM [BOSS]...`,
       `> DECRYPTING... [OK]`,
-    ].join('
-');
+    ].join('\n');
 
     let idx = 0;
     termEl.textContent = '';

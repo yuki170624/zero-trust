@@ -16,6 +16,7 @@ export class MinigameRenderer {
     this.timerRafId = null;
     this.syncRafId = null;
     this.revealTimer = null;
+    this.shiftTimer = null;
     this.keydownArmTimer = null;
     this.boundKeydown = null;
     this.localStartTime = 0;
@@ -44,6 +45,10 @@ export class MinigameRenderer {
     if (this.revealTimer) {
       clearTimeout(this.revealTimer);
       this.revealTimer = null;
+    }
+    if (this.shiftTimer) {
+      clearInterval(this.shiftTimer);
+      this.shiftTimer = null;
     }
     if (this.keydownArmTimer) {
       clearTimeout(this.keydownArmTimer);
@@ -115,9 +120,21 @@ export class MinigameRenderer {
   _startTimerLoop(mg) {
     const myId = mg.id;
     const limitMs = mg.timeLimitMs;
+    this.localStartTime = null;
+
+    // HACKING_DEVICE: 厳密に1秒（1000ms）ごとに1マスだけ右へシフト
+    if (this.hdState) {
+      const intervalMs = this.hdState.shiftIntervalMs || 1000;
+      this.shiftTimer = setInterval(() => {
+        if (this.currentId !== myId || !this.hdState) return;
+        this.hdState.shiftCount += 1;
+        this._renderHackingDeviceCells();
+      }, intervalMs);
+    }
 
     const tick = (now) => {
       if (this.currentId !== myId) return;
+      if (this.localStartTime === null) this.localStartTime = now;
       const elapsed = Math.max(0, now - this.localStartTime);
       const rem = Math.max(0, limitMs - elapsed);
       const pct = Math.max(0, Math.min(100, (rem / limitMs) * 100));
@@ -126,15 +143,6 @@ export class MinigameRenderer {
       const timeText = this.modalEl.querySelector('.mg-timer-text');
       if (bar) bar.style.width = `${pct}%`;
       if (timeText) timeText.textContent = `${(rem / 1000).toFixed(1)}s`;
-
-      // HACKING_DEVICE: 1秒ごとに全記号を右へ1マスずつシフト（右下→左上へラップ）
-      if (this.hdState) {
-        const expectedShift = Math.floor(elapsed / this.hdState.shiftIntervalMs);
-        if (expectedShift !== this.hdState.shiftCount) {
-          this.hdState.shiftCount = expectedShift;
-          this._renderHackingDeviceCells();
-        }
-      }
 
       if (rem <= 0 && !this.timedOutFired) {
         this.timedOutFired = true;

@@ -52,7 +52,15 @@ class ZeroTrustApp {
       pendingAction: null,
       seenEventSeq: 0,
       seenNotifIds: new Set(),
-      consoleLines: ['Attack Console 起動完了。左上の MISSION OBJECTIVES を読んでコマンドを入力してください。'],
+      consoleLines: [
+        'Microsoft Windows [Version 10.0.22631.4460]',
+        '(c) Microsoft Corporation. All rights reserved.',
+        '',
+        '左上の MISSION OBJECTIVES を見て、この黒い画面に直接コマンドを打ち込んで Enter を押してください。',
+      ],
+      cmdHistory: [],
+      cmdHistoryIdx: -1,
+      explorerDir: 'docs',
       calcExpr: '',
       edgeSourceVisible: false,
       mailHeaderVisible: false,
@@ -248,34 +256,40 @@ class ZeroTrustApp {
       }
     });
 
-    // IP探しルート3: エクスプローラー（ドキュメントの target_info.txt に赤文字でIP記載）
+    // 黒いCMD画面のどこをクリックしても直接打ち込めるようにフォーカス＋↑↓履歴対応
+    const cmdArea = document.getElementById('cmd-terminal-area');
+    const cmdInput = document.getElementById('input-console-cmd');
+    if (cmdArea && cmdInput) {
+      cmdArea.addEventListener('click', () => cmdInput.focus());
+      cmdInput.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp' && this.state.cmdHistory.length > 0) {
+          e.preventDefault();
+          this.state.cmdHistoryIdx = Math.max(0, this.state.cmdHistoryIdx - 1);
+          cmdInput.value = this.state.cmdHistory[this.state.cmdHistoryIdx] || '';
+        } else if (e.key === 'ArrowDown' && this.state.cmdHistory.length > 0) {
+          e.preventDefault();
+          this.state.cmdHistoryIdx = Math.min(this.state.cmdHistory.length, this.state.cmdHistoryIdx + 1);
+          cmdInput.value = this.state.cmdHistory[this.state.cmdHistoryIdx] || '';
+        }
+      });
+    }
+
+    // Windows 11 エクスプローラー（左サイドバー＆上へボタン）
     document.querySelectorAll('[data-exp-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.uiClick();
-        const dir = btn.dataset.expDir;
-        const box = document.getElementById('explorer-file-list');
-        const v = this._currentView();
-        const ip = v?.targetIntel?.ip || '10.0.1.10';
-        if (dir === 'desktop') {
-          box.innerHTML = '<div>💻 Attack Console.lnk</div><div>🌐 Microsoft Edge.lnk</div><div>✉️ メール.lnk</div>';
-        } else if (dir === 'docs') {
-          box.innerHTML = `
-            <div style="margin-bottom:6px;"><strong>📄 target_info.txt（BOSSからの事前調査メモ）</strong></div>
-            <div style="background:#f8fafc; padding:8px; border:1px solid var(--win-border); font-family:var(--font-mono); font-size:12px;">
-              対象企業: corp.local<br>
-              入口サーバーIP: <span class="clue-red">${escapeHtml(ip)}</span><br>
-              ※ Attack Console で <code>scan ${escapeHtml(ip)}</code> を実行しろ。
-            </div>
-          `;
-          this._markIpDiscovered('エクスプローラーの target_info.txt');
-        } else {
-          const pct = v?.targetIntel?.downloadProgress || 0;
-          box.innerHTML = v?.targetIntel?.breachedAllPorts
-            ? `<div><strong>🔐 ${escapeHtml(v.targetIntel.secretFileName)}</strong> — 抜き取り進捗: <span class="clue-red">${pct}%</span></div>`
-            : '<div>まだサーバーに侵入できていません。先にポートを突破してください。</div>';
-        }
+        this.state.explorerDir = btn.dataset.expDir;
+        this._renderExplorer();
       });
     });
+    const upBtn = document.getElementById('exp-btn-up');
+    if (upBtn) {
+      upBtn.addEventListener('click', () => {
+        sound.uiClick();
+        this.state.explorerDir = 'thispc';
+        this._renderExplorer();
+      });
+    }
   }
 
   _markIpDiscovered(routeName) {
@@ -299,9 +313,131 @@ class ZeroTrustApp {
         this._renderGame();
       }
     }
+    if (winId === 'win-console') {
+      setTimeout(() => document.getElementById('input-console-cmd')?.focus(), 20);
+    }
+    if (winId === 'win-explorer') {
+      this._renderExplorer();
+    }
     if (winId === 'win-netmon') {
       this._markIpDiscovered('通信モニター');
     }
+  }
+
+
+  _renderExplorer() {
+    const dir = this.state.explorerDir || 'docs';
+    const v = this._currentView();
+    const ip = v?.targetIntel?.ip || '10.0.1.10';
+    const tbody = document.getElementById('explorer-file-list');
+    const addr = document.getElementById('explorer-address-bar');
+    const status = document.getElementById('explorer-statusbar');
+    if (!tbody || !addr || !status) return;
+
+    document.querySelectorAll('.explorer-side-item').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.expDir === dir);
+    });
+
+    const dirMap = {
+      home: {
+        path: 'ホーム',
+        items: [
+          { icon: '📁', name: 'デスクトップ', date: '2026/11/30 10:00', type: 'ファイル フォルダー', size: '', openDir: 'desktop' },
+          { icon: '📁', name: 'ドキュメント', date: '2026/11/30 10:05', type: 'ファイル フォルダー', size: '', openDir: 'docs' },
+          { icon: '📁', name: 'ダウンロード', date: '2026/11/30 10:12', type: 'ファイル フォルダー', size: '', openDir: 'downloads' },
+          { icon: '📄', name: 'target_info.txt', date: '2026/11/30 10:15', type: 'テキスト ドキュメント', size: '1 KB', isClue: true },
+        ],
+      },
+      desktop: {
+        path: 'PC > デスクトップ',
+        items: [
+          { icon: '💻', name: 'Attack Console.lnk', date: '2026/11/30 09:00', type: 'ショートカット', size: '2 KB', openWin: 'win-console' },
+          { icon: '🌐', name: 'Microsoft Edge.lnk', date: '2026/11/30 09:00', type: 'ショートカット', size: '2 KB', openWin: 'win-edge' },
+          { icon: '✉️', name: 'メール.lnk', date: '2026/11/30 09:00', type: 'ショートカット', size: '2 KB', openWin: 'win-mail' },
+        ],
+      },
+      downloads: {
+        path: 'PC > ダウンロード',
+        items: [
+          { icon: '📦', name: 'port_scanner_v2.zip', date: '2026/11/29 22:10', type: '圧縮 (zip 形式) フォルダー', size: '412 KB' },
+          { icon: '📄', name: 'readme_commands.txt', date: '2026/11/29 22:11', type: 'テキスト ドキュメント', size: '2 KB', noteText: 'コマンド一覧:\nlookup corp.local\nscan <IP>\nbreach <PORT>\ndownload PROJECT_ZERO.enc' },
+        ],
+      },
+      docs: {
+        path: 'PC > ドキュメント',
+        items: [
+          { icon: '📄', name: 'target_info.txt', date: '2026/11/30 10:15', type: 'テキスト ドキュメント', size: '1 KB', isClue: true },
+          { icon: '📄', name: 'memo.txt', date: '2026/11/28 18:30', type: 'テキスト ドキュメント', size: '1 KB', noteText: 'メモ帳に自由にメモを残せます。' },
+        ],
+      },
+      pictures: {
+        path: 'PC > ピクチャ',
+        items: [
+          { icon: '🖼️', name: 'wallpaper_bloom.png', date: '2026/11/01 12:00', type: 'PNG ファイル', size: '1,240 KB' },
+        ],
+      },
+      thispc: {
+        path: 'PC > ローカル ディスク (C:)',
+        items: [
+          { icon: '📁', name: 'Users', date: '2026/10/01 09:00', type: 'ファイル フォルダー', size: '', openDir: 'docs' },
+          { icon: '📁', name: 'Windows', date: '2026/10/01 09:00', type: 'ファイル フォルダー', size: '' },
+          { icon: '📁', name: 'Program Files', date: '2026/10/01 09:00', type: 'ファイル フォルダー', size: '' },
+        ],
+      },
+      target: {
+        path: 'PC > 取得ファイル',
+        items: v?.targetIntel?.breachedAllPorts
+          ? [{ icon: '🔐', name: v.targetIntel.secretFileName, date: '2026/11/30 現在', type: 'ENC ファイル', size: `${v.targetIntel.downloadProgress}% 完了` }]
+          : [],
+      },
+    };
+
+    const spec = dirMap[dir] || dirMap.docs;
+    addr.textContent = spec.path;
+    status.textContent = `${spec.items.length} 個の項目`;
+
+    if (spec.items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--win-text-muted); padding:16px; text-align:center;">このフォルダーは空です。</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = spec.items
+      .map(
+        (it, idx) => `
+        <tr class="explorer-row" data-exp-idx="${idx}">
+          <td>${it.icon} ${it.isClue ? `<span class="clue-red">${escapeHtml(it.name)}</span>` : escapeHtml(it.name)}</td>
+          <td>${escapeHtml(it.date)}</td>
+          <td>${escapeHtml(it.type)}</td>
+          <td>${escapeHtml(it.size)}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    tbody.querySelectorAll('.explorer-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        sound.uiClick();
+        const item = spec.items[Number(row.dataset.expIdx)];
+        if (!item) return;
+        if (item.openDir) {
+          this.state.explorerDir = item.openDir;
+          this._renderExplorer();
+        } else if (item.openWin) {
+          this._openAppWindow(item.openWin);
+        } else if (item.isClue) {
+          const note = document.getElementById('notepad-textarea');
+          if (note) {
+            note.value = `【BOSSからの事前調査メモ】\n対象企業: corp.local\n入口サーバーIP: ${ip}\n\n※ コマンド プロンプトに「scan ${ip}」と入力して Enter を押せ。`;
+          }
+          this.winManager.open('win-notepad');
+          this._markIpDiscovered('エクスプローラーの target_info.txt');
+        } else if (item.noteText) {
+          const note = document.getElementById('notepad-textarea');
+          if (note) note.value = item.noteText;
+          this.winManager.open('win-notepad');
+        }
+      });
+    });
   }
 
   _initMissionHudDrag() {
@@ -567,6 +703,8 @@ class ZeroTrustApp {
     this._stopDesktopLoop();
     this._mountDesktopIconsAndApps();
     document.getElementById('start-user-label').textContent = `👤 ${this.state.nickname}`;
+    const pfx = document.getElementById('cmd-prompt-prefix');
+    if (pfx) pfx.textContent = `C:\\Users\\${this.state.nickname}>`;
 
     // ★ v0.5.0: 試合開始直後はウィンドウを1つも開かない「ただの Windows 11 デスクトップ」から開始！
     for (const win of this.winManager.windows.values()) {
@@ -688,13 +826,21 @@ class ZeroTrustApp {
   }
 
   _handleConsoleCommand(raw) {
-    this.state.consoleLines.push(`> ${raw}`);
+    this.state.cmdHistory.push(raw);
+    this.state.cmdHistoryIdx = this.state.cmdHistory.length;
+    this.state.consoleLines.push(`C:\\Users\\${this.state.nickname}>${raw}`);
     const parts = raw.trim().split(/\s+/);
     const cmd = (parts[0] || '').toLowerCase();
     const arg1 = parts[1];
     const v = this._currentView();
     if (!v) return;
 
+    if (cmd === 'cls' || cmd === 'clear') {
+      this.state.consoleLines = [];
+      this.cache.logsSig = '';
+      this._renderGame();
+      return;
+    }
     if (cmd === 'help') {
       this.state.consoleLines.push('コマンド: lookup corp.local | scan <IP> | breach <PORT> | download PROJECT_ZERO.enc');
       this._renderGame();
@@ -945,7 +1091,7 @@ class ZeroTrustApp {
           ...this.state.consoleLines.slice(-14).map((l) => `<div>${escapeHtml(l)}</div>`),
           ...(view.logs || []).slice(-14).map((l) => `<div class="${l.level === 'WARN' ? 'log-warn' : l.level === 'ERROR' ? 'log-danger' : ''}">[${l.nodeId}] ${escapeHtml(l.text)}</div>`),
         ].join('');
-        termOut.scrollTop = termOut.scrollHeight;
+        const sc = document.getElementById('cmd-scroll-area'); if (sc) sc.scrollTop = sc.scrollHeight;
       }
     }
 

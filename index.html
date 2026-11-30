@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZERO TRUST // Windows 11 Cyber Simulation</title>
-  <link rel="stylesheet" href="./client/styles.css?v=20261130-6" />
+  <link rel="stylesheet" href="./client/styles.css?v=20261130-9" />
 </head>
 <body class="wp-bloom">
   <!-- 1. タイトル画面 -->
   <section id="screen-title" class="screen">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>ZERO TRUST // Windows 11 Edition (v0.5.0)</span>
+        <span>ZERO TRUST // Windows 11 Edition (v0.5.3)</span>
         <div class="os-win-controls">
           <button type="button" class="os-win-btn btn-mute-toggle" style="width:auto; padding:0 10px;">SOUND: ON</button>
         </div>
@@ -149,33 +149,32 @@
         </div>
       </aside>
 
-      <!-- ゲーム中核アプリ: Attack Console（ネットワークマップ＋サイバー攻撃ハブ＋CLI） -->
-      <div class="os-window closed" data-win-id="win-console" data-win-title="Attack Console" style="left:550px; top:12px; width:500px; height:495px;">
+      <!-- ゲーム中核アプリ: コマンド プロンプト (cmd.exe 風・黒い画面に直接入力) -->
+      <div class="os-window cmd-window closed" data-win-id="win-console" data-win-title="コマンド プロンプト" style="left:545px; top:12px; width:540px; height:430px;">
         <div class="os-win-header">
-          <span>💻 Attack Console — ネットワーク＆サイバー攻撃</span>
+          <span>C:\Windows\System32\cmd.exe — Attack Console</span>
           <div class="os-win-controls">
             <button type="button" class="os-win-btn" data-action="minimize">—</button>
             <button type="button" class="os-win-btn" data-action="maximize">□</button>
             <button type="button" class="os-win-btn" data-action="close">×</button>
           </div>
         </div>
-        <div class="os-win-body">
-          <div id="console-intel-box" class="directive-box" style="margin-bottom:8px; font-size:12px;">
-            <strong>ターゲット調査状況:</strong> まだ相手のIPアドレスが見つかっていません。<br>
-            Edge / メール / エクスプローラー / 通信モニター のどれかで<span class="clue-red">赤文字のIP</span>を探すか、下で <code>lookup corp.local</code> と打ってください。
-          </div>
-          <div id="download-tug-box" class="download-bar-box hidden">
-            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
+        <div class="os-win-body cmd-body" id="cmd-terminal-area">
+          <div id="download-tug-box" class="cmd-status-strip hidden">
+            <div style="display:flex; justify-content:space-between; font-weight:700;">
               <span id="download-file-label">🔐 機密ファイル抜き取り中...</span>
-              <span id="download-pct-label" class="clue-red">0%</span>
+              <span id="download-pct-label" style="color:#f87171;">0%</span>
             </div>
-            <div class="download-track"><div id="download-fill" class="download-fill"></div></div>
+            <div class="download-track" style="height:8px; background:#333;"><div id="download-fill" class="download-fill"></div></div>
           </div>
-          <form id="form-console-cmd" class="cmd-input-row">
-            <input type="text" id="input-console-cmd" class="os-input" autocomplete="off" spellcheck="false" placeholder="コマンドを入力（例: scan 10.0.x.x / breach 443 / download PROJECT_ZERO.enc）" />
-            <button type="submit" class="os-btn primary">実行</button>
-          </form>
-          <div id="console-log-output" class="terminal-output" style="height:220px;"></div>
+          <div id="console-intel-box" class="hidden"></div>
+          <div class="cmd-scroll" id="cmd-scroll-area">
+            <div id="console-log-output"></div>
+            <form id="form-console-cmd" class="cmd-prompt-line">
+              <span class="cmd-prompt-prefix" id="cmd-prompt-prefix">C:\Users\Operator&gt;</span>
+              <input type="text" id="input-console-cmd" class="cmd-inline-input" autocomplete="off" spellcheck="false" />
+            </form>
+          </div>
         </div>
       </div>
 
@@ -212,23 +211,41 @@
         </div>
       </div>
 
-      <!-- Windows標準アプリ1: File Explorer (エクスプローラー) -->
-      <div class="os-window closed" data-win-id="win-explorer" data-win-title="エクスプローラー" style="left:220px; top:90px; width:500px; height:340px;">
+      <!-- Windows標準アプリ1: 本物そっくりの Windows 11 エクスプローラー -->
+      <div class="os-window closed" data-win-id="win-explorer" data-win-title="エクスプローラー" style="left:210px; top:70px; width:620px; height:400px;">
         <div class="os-win-header">
-          <span>📁 エクスプローラー — PC &gt; ローカル ディスク (C:)</span>
+          <span>📁 エクスプローラー</span>
           <div class="os-win-controls">
             <button type="button" class="os-win-btn" data-action="minimize">—</button>
             <button type="button" class="os-win-btn" data-action="maximize">□</button>
             <button type="button" class="os-win-btn" data-action="close">×</button>
           </div>
         </div>
-        <div class="os-win-body">
-          <div style="display:flex; gap:6px; margin-bottom:8px;">
-            <button type="button" class="os-btn" data-exp-dir="desktop">デスクトップ</button>
-            <button type="button" class="os-btn" data-exp-dir="docs">ドキュメント</button>
-            <button type="button" class="os-btn" data-exp-dir="target">盗聴/機密ファイル</button>
+        <div class="os-win-body explorer-body">
+          <div class="explorer-toolbar">
+            <button type="button" class="explorer-nav-btn" id="exp-btn-up" title="上へ">↑</button>
+            <div class="explorer-address-bar" id="explorer-address-bar">PC &gt; ドキュメント</div>
           </div>
-          <div id="explorer-file-list" class="directive-box" style="margin:0;"></div>
+          <div class="explorer-main">
+            <div class="explorer-sidebar" id="explorer-sidebar">
+              <button type="button" class="explorer-side-item" data-exp-dir="home">🏠 ホーム</button>
+              <button type="button" class="explorer-side-item" data-exp-dir="desktop">🖥️ デスクトップ</button>
+              <button type="button" class="explorer-side-item" data-exp-dir="downloads">⬇️ ダウンロード</button>
+              <button type="button" class="explorer-side-item is-active" data-exp-dir="docs">📄 ドキュメント</button>
+              <button type="button" class="explorer-side-item" data-exp-dir="pictures">🖼️ ピクチャ</button>
+              <button type="button" class="explorer-side-item" data-exp-dir="thispc">💻 PC (C:)</button>
+              <button type="button" class="explorer-side-item" data-exp-dir="target">🔐 取得ファイル</button>
+            </div>
+            <div class="explorer-content">
+              <table class="explorer-table">
+                <thead>
+                  <tr><th>名前</th><th>更新日時</th><th>種類</th><th>サイズ</th></tr>
+                </thead>
+                <tbody id="explorer-file-list"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="explorer-statusbar" id="explorer-statusbar">0 個の項目</div>
         </div>
       </div>
 
@@ -505,6 +522,6 @@
   <!-- 右下 Windows 風通知ポップアップ -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./client/main.js?v=20261130-6"></script>
+  <script type="module" src="./client/main.js?v=20261130-9"></script>
 </body>
 </html>

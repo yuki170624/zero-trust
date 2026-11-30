@@ -78,6 +78,7 @@ class ZeroTrustApp {
       procsSig: '',
       mailsSig: '',
       incidentsSig: '',
+      intrusionSig: '',
       logsSig: '',
     };
 
@@ -814,6 +815,7 @@ class ZeroTrustApp {
     defBox.innerHTML = `
       <div style="font-weight:700; margin-bottom:6px;">防衛アクション（ホワイトハッカーの作業）</div>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="os-btn danger-btn" id="btn-def-shutdown">🔌 敵PCを強制シャットダウン (CD 6秒)</button>
         <button type="button" class="os-btn primary" id="btn-def-audit">🔍 社内サーバーを点検（弱点を探す）</button>
         <button type="button" class="os-btn primary" id="btn-def-patch">🔧 見つかった弱点を修正（パッチ）</button>
         <button type="button" class="os-btn danger-btn" id="btn-def-cut">✂️ ファイル転送を強制遮断</button>
@@ -821,6 +823,16 @@ class ZeroTrustApp {
         <button type="button" class="os-btn" id="btn-def-trace">📡 逆探知 (Trace)</button>
       </div>
     `;
+    defBox.querySelector('#btn-def-shutdown').addEventListener('click', () => {
+      sound.uiClick();
+      const res = this._sendCommand(COMMAND_TYPES.LAUNCH_CYBER_ACTION, { actionId: 'SKILL_FORCE_SHUTDOWN' });
+      if (res?.ok) {
+        this._pushToast('🔌 ブラックハッカーのPCを強制シャットダウン（4秒間停止）させました！', false);
+      } else {
+        this._pushToast(`強制シャットダウン不可: ${res?.error === 'ON_COOLDOWN' ? 'クールダウン中（6秒）' : res?.error}`, true);
+      }
+      this._renderGame();
+    });
     defBox.querySelector('#btn-def-audit').addEventListener('click', () => {
       sound.uiClick();
       const v = this._currentView();
@@ -1057,6 +1069,12 @@ class ZeroTrustApp {
 
     // ホワイトハッカー側（具体的なステップ指示）
     const dp = view.defenderProgress || {};
+    if (view.activeIntrusion) {
+      return {
+        textJp: `【侵入検知】ハッカーが ${view.activeIntrusion.nodeId} (Port ${view.activeIntrusion.port}) に侵入中！「Security Center」で高速タイピング迎撃または通信遮断してください！`,
+        cmdHint: 'Security Center → ⌨️ 相手より早く打って迎撃 / ✂️ 通信遮断',
+      };
+    }
     if (ti.downloadActive) {
       return {
         textJp: `【緊急】ハッカーが機密ファイル（${ti.downloadProgress}%）を抜き取り中！「Security Center」で「ファイル転送を強制遮断」を押して止めてください！`,
@@ -1141,6 +1159,7 @@ class ZeroTrustApp {
     this._renderMissionHud(view);
     this._renderConsoleIntel(view);
     this._renderTaskManager(view);
+    this._renderIntrusionRadar(view);
     this._renderThreatAnalyzer(view);
     this._renderDisruptedOverlays(view);
     this._renderTeamMails(view);
@@ -1257,6 +1276,76 @@ class ZeroTrustApp {
         this._pushToast(res?.result?.killedRogue ? '偽プロセスを終了し、PCが快適に戻りました！' : '通常プロセスでした。赤文字を探してください。', !res?.result?.killedRogue);
         this._renderGame();
       });
+    });
+  }
+
+  _renderIntrusionRadar(view) {
+    const box = document.getElementById('intrusion-radar-box');
+    if (!box) return;
+
+    // 強制シャットダウンボタンのクールダウン表示更新
+    const sdBtn = document.getElementById('btn-def-shutdown');
+    if (sdBtn) {
+      const remMs = view.self?.cooldowns?.SKILL_FORCE_SHUTDOWN || 0;
+      if (remMs > 0) {
+        sdBtn.textContent = `🔌 強制シャットダウン (待機 ${(remMs / 1000).toFixed(1)}秒)`;
+        sdBtn.disabled = true;
+      } else {
+        sdBtn.textContent = '🔌 敵PCを強制シャットダウン (CD 6秒)';
+        sdBtn.disabled = false;
+      }
+    }
+
+    if (view.self.team !== TEAMS.DEFENDER) {
+      box.innerHTML = '';
+      return;
+    }
+
+    const intr = view.activeIntrusion;
+    const sig = intr ? `${intr.id}:${Math.ceil(intr.remainingMs / 1000)}` : 'none';
+    if (sig === this.cache.intrusionSig) return;
+    this.cache.intrusionSig = sig;
+
+    if (!intr) {
+      box.innerHTML = '<div class="directive-box" style="margin-bottom:8px; font-size:12px;">📡 <strong>侵入検知レーダー:</strong> 現在アクセス試行は検知されていません。</div>';
+      return;
+    }
+
+    const sec = Math.ceil((intr.remainingMs || 0) / 1000);
+    box.innerHTML = `
+      <div class="download-bar-box" style="margin-bottom:8px;">
+        <div style="font-weight:700; font-size:13px; color:#dc2626;">🚨 侵入アクセス検知！あと ${sec}秒 で突破されます</div>
+        <div class="jp-guide" style="font-size:12px; margin:4px 0;">
+          ターゲット: <span class="clue-red">${escapeHtml(intr.nodeId)} (Port ${intr.port})</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+          <button type="button" class="os-btn primary" id="btn-intr-fasttype">⌨️ 相手より早く打って迎撃（勝つと敵3秒停止）</button>
+          <button type="button" class="os-btn danger-btn" id="btn-intr-cut">✂️ 今すぐ通信遮断</button>
+        </div>
+      </div>
+    `;
+
+    box.querySelector('#btn-intr-fasttype').addEventListener('click', () => {
+      sound.uiClick();
+      this.state.pendingAction = {
+        commandType: COMMAND_TYPES.DEFENDER_BLOCK_INTRUSION,
+        payload: { fastTypeWin: true },
+        minigameType: MINIGAME_TYPES.COMMAND_TYPING,
+      };
+      this._sendCommand(COMMAND_TYPES.START_MINIGAME, {
+        minigameType: MINIGAME_TYPES.COMMAND_TYPING,
+        timeLimitMs: Math.max(5000, intr.remainingMs),
+        context: { commandText: intr.cmdText },
+      });
+      this._renderGame();
+    });
+
+    box.querySelector('#btn-intr-cut').addEventListener('click', () => {
+      sound.uiClick();
+      const res = this._sendCommand(COMMAND_TYPES.DEFENDER_BLOCK_INTRUSION, { fastTypeWin: false });
+      this._pushToast(res?.ok ? `✂️ ${intr.nodeId} (Port ${intr.port}) の通信を遮断しました！` : '遮断できませんでした', !res?.ok);
+      this.cache.intrusionSig = '';
+      this._renderGame();
     });
   }
 

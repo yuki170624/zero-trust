@@ -207,13 +207,19 @@ export class CpuController {
   _actAsHacker(engine, view) {
     const cds = view.self.cooldowns || {};
 
-    // 時々相手デスクトップへ同時妨害攻撃を仕掛ける
-    if (view.self.resource >= 30 && this.prng.chance(this.params.attackChance)) {
+    // 妨害スパム防止：防衛側に未解決の妨害がすでに1件以上あるときは追加妨害しない（18秒間隔）
+    const defIncidents = engine.incidents.filter((i) => i.targetTeam === TEAMS.DEFENDER && !i.resolved);
+    if (
+      defIncidents.length === 0 &&
+      engine.elapsedMs >= (this.nextSabotageAtMs || 14000) &&
+      view.self.resource >= 30 &&
+      this.prng.chance(0.28)
+    ) {
+      this.nextSabotageAtMs = engine.elapsedMs + 18000;
       const attackId = this.prng.pick([
         'MALWARE_INJECT',
         'STEALTH_TROJAN',
         'TRAFFIC_FLOOD',
-        'NETWORK_JAMMER',
         'ACCESS_DISRUPTOR',
       ]);
       if (!cds[attackId]) {
@@ -224,6 +230,19 @@ export class CpuController {
         });
         return;
       }
+    }
+
+    // 定期的にサーバー/ポートへの侵入アクセスを試行（防衛側が発見・遮断・高速タイピング迎撃できる！）
+    if (!engine.activeIntrusion && engine.elapsedMs >= (this.nextIntrusionAtMs || 7000)) {
+      this.nextIntrusionAtMs = engine.elapsedMs + 14000;
+      const targetNode = this.prng.pick(['web-01', 'mail-01', 'pc-01', 'file-01']);
+      const targetPort = this.prng.pick([22, 80, 443, 8080]);
+      engine.dispatch({
+        playerId: this.playerId,
+        type: COMMAND_TYPES.HACKER_START_INTRUSION,
+        payload: { nodeId: targetNode, port: targetPort },
+      });
+      return;
     }
 
     // 未侵入なら入口をスキャン → 初期侵入

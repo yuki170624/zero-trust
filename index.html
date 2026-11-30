@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZERO TRUST // Windows 11 Cyber Simulation</title>
-  <link rel="stylesheet" href="./client/styles.css?v=20261130-12" />
+  <link rel="stylesheet" href="./client/styles.css?v=20261130-13" />
 </head>
 <body class="wp-bloom">
   <!-- 1. タイトル画面 -->
   <section id="screen-title" class="screen">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>ZERO TRUST // Windows 11 Edition (v0.5.6)</span>
+        <span>ZERO TRUST // Windows 11 Edition (v0.5.7)</span>
         <div class="os-win-controls">
           <button type="button" class="os-win-btn btn-mute-toggle" style="width:auto; padding:0 10px;">SOUND: ON</button>
         </div>
@@ -202,6 +202,7 @@
           </div>
         </div>
         <div class="os-win-body">
+          <div id="intrusion-radar-box"></div>
           <div id="threat-incidents-list"></div>
           <hr style="border:none; border-top:1px solid var(--win-border); margin:10px 0;" />
           <div id="defender-controls-box"></div>
@@ -522,6 +523,6 @@
   <!-- 右下 Windows 風通知ポップアップ -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./client/main.js?v=20261130-12"></script>
+  <script type="module" src="./client/main.js?v=20261130-13"></script>
 </body>
 </html>

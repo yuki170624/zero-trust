@@ -155,7 +155,9 @@ export class GameEngine {
     };
     this.defenderState = {
       securityCenterOpened: false,
+      blockedIntrusions: 0,
     };
+    this.activeIntrusion = null; // { id, nodeId, port, cmdText, startedAtMs, durationMs }
 
     this.activeMinigames = new Map();
     this.verificationScan = {
@@ -191,6 +193,21 @@ export class GameEngine {
     // ノイズ自然減衰
     const decay = BALANCE.NOISE_DECAY_PER_SEC * (dtMs / 1000);
     this.noise = Math.max(0, this.noise - decay);
+
+    // 進行中のブラックハッカー侵入（防衛側が時間内に遮断または高速タイピングで迎撃可能）
+    if (this.activeIntrusion && this.status === 'RUNNING') {
+      if (this.elapsedMs >= this.activeIntrusion.startedAtMs + this.activeIntrusion.durationMs) {
+        const intr = this.activeIntrusion;
+        this.activeIntrusion = null;
+        const targetNode = this.nodeMap.get(intr.nodeId);
+        if (targetNode && !targetNode.isolated) {
+          targetNode.compromised = true;
+          targetNode.activeSessions += 1;
+          this.hackerState.currentNodeId = targetNode.id;
+          this._appendLog(targetNode.id, 'ERROR', `侵入許諾: ハッカーが ${targetNode.id} (Port ${intr.port}) の突破に成功しました`, 'ALL');
+        }
+      }
+    }
 
     // 1つの機密ファイルを巡る 0% -> 100% リアルタイム転送攻防戦
     if (this.hackerState.downloadActive && this.status === 'RUNNING') {
@@ -459,7 +476,21 @@ export class GameEngine {
       return { ok: true, result: { success: false } };
     }
 
-    // ホワイトハッカーの防御バフ系スキル
+    // ホワイトハッカーの防御・対抗スキル
+    if (spec.id === 'SKILL_FORCE_SHUTDOWN') {
+      const hackers = [...this.players.values()].filter((p) => p.team === TEAMS.HACKER);
+      for (const h of hackers) {
+        h.bsodUntilMs = Math.max(h.bsodUntilMs, this.elapsedMs + spec.durationMs);
+      }
+      this.hackerState.downloadActive = false;
+      if (this.activeIntrusion) {
+        this.activeIntrusion = null;
+        this.defenderState.blockedIntrusions += 1;
+      }
+      this._appendLog('web-01', 'WARN', 'FORCE_SHUTDOWN: 敵PCを強制シャットダウン（4秒間停止・侵入/転送を中断）！', 'ALL');
+      return { ok: true, result: { success: true, shutdownMs: spec.durationMs } };
+    }
+
     if (spec.id === 'SKILL_LOCKDOWN') {
       const node = this.nodeMap.get(payload.nodeId ?? 'file-01');
       if (node) {
@@ -764,6 +795,32 @@ export class GameEngine {
     const floodPenalty = this._hasActiveIncident(TEAMS.HACKER, INCIDENT_TYPES.TRAFFIC_FLOOD) ? 1.3 : 1.0;
 
     switch (type) {
+      case COMMAND_TYPES.HACKER_START_INTRUSION: {
+        if (this.activeIntrusion) return { ok: false, error: 'INTRUSION_ALREADY_ACTIVE' };
+        const nodeId = payload.nodeId || 'web-01';
+        const port = payload.port || this.prng.pick([22, 80, 443, 3389, 8080]);
+        const cmdText = `block ${nodeId} ${port}`;
+        this.activeIntrusion = {
+          id: `intr-${this.eventSeq++}`,
+          nodeId,
+          port,
+          cmdText,
+          startedAtMs: this.elapsedMs,
+          durationMs: 11000, // 11秒以内に防衛側が遮断またはタイピング迎撃すれば阻止！
+        };
+        this._appendLog(nodeId, 'WARN', `侵入検知: ブラックハッカーが ${nodeId} (Port ${port}) へアクセス試行中！`, TEAMS.DEFENDER);
+        this._pushOsNotification(TEAMS.DEFENDER, {
+          id: `notif-${this.eventSeq++}`,
+          incidentId: null,
+          sourceApp: 'Security Center',
+          targetAppId: APPS.THREAT_ANALYZER,
+          title: '侵入アクセス検知！',
+          messageJp: `ハッカーが ${nodeId} (Port ${port}) に侵入中！Security Center で通信遮断または高速タイピング迎撃してください！`,
+          timeMs: this.elapsedMs,
+        });
+        return { ok: true, result: { intrusionId: this.activeIntrusion.id } };
+      }
+
       case COMMAND_TYPES.HACKER_OPEN_CONSOLE: {
         this.hackerState.consoleOpened = true;
         return { ok: true };
@@ -1060,6 +1117,28 @@ export class GameEngine {
     const gradeMod = BALANCE.GRADE_MODIFIERS[grade];
 
     switch (type) {
+      case COMMAND_TYPES.DEFENDER_BLOCK_INTRUSION: {
+        if (!this.activeIntrusion) {
+          return { ok: false, error: '現在アクセス試行中の侵入はありません' };
+        }
+        const grade = payload.grade || MINIGAME_GRADES.GOOD;
+        if (grade === MINIGAME_GRADES.FAIL) {
+          return { ok: true, result: { blocked: false } };
+        }
+        const intr = this.activeIntrusion;
+        this.activeIntrusion = null;
+        this.defenderState.blockedIntrusions += 1;
+        // 相手より早くタイピング迎撃した場合は敵PCを3秒遅延させるボーナス
+        if (payload.fastTypeWin) {
+          const hackers = [...this.players.values()].filter((p) => p.team === TEAMS.HACKER);
+          for (const h of hackers) {
+            h.bsodUntilMs = Math.max(h.bsodUntilMs, this.elapsedMs + 3000);
+          }
+        }
+        this._appendLog(intr.nodeId, 'INFO', `通信遮断成功: ${intr.nodeId} (Port ${intr.port}) への侵入を阻止しました！`, 'ALL');
+        return { ok: true, result: { blocked: true } };
+      }
+
       case COMMAND_TYPES.DEFENDER_OPEN_SECURITY_CENTER: {
         this.defenderState.securityCenterOpened = true;
         return { ok: true };
@@ -1499,6 +1578,15 @@ export class GameEngine {
             startedAtMs: activeMg.startedAtMs,
             timeLimitMs: activeMg.timeLimitMs,
             clientPayload: activeMg.clientPayload,
+          }
+        : null,
+      activeIntrusion: this.activeIntrusion
+        ? {
+            id: this.activeIntrusion.id,
+            nodeId: this.activeIntrusion.nodeId,
+            port: this.activeIntrusion.port,
+            cmdText: this.activeIntrusion.cmdText,
+            remainingMs: Math.max(0, this.activeIntrusion.startedAtMs + this.activeIntrusion.durationMs - this.elapsedMs),
           }
         : null,
       defenderProgress: isHacker

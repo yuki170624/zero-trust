@@ -259,6 +259,22 @@ export const CYBER_ACTIONS = {
   },
 
   // ホワイトハッカーの対抗スキル（ウイルス・DDoSは持たない）
+  SKILL_FORCE_SHUTDOWN: {
+    id: 'SKILL_FORCE_SHUTDOWN',
+    team: TEAMS.DEFENDER,
+    appId: APPS.THREAT_ANALYZER,
+    label: 'Force Shutdown',
+    titleJp: '敵PCを強制シャットダウン（遅延）',
+    descJp: 'ブラックハッカーのPCを無理やりシャットダウンさせ、4秒間すべての侵入・ダウンロードを強制停止させます（クールダウン6秒）。',
+    incidentType: null,
+    execTimeMs: 400,
+    successRate: 1.0,
+    durationMs: 4000,
+    cooldownMs: 6000,
+    resourceCost: 18,
+    detectionRate: 0.0,
+    defenseDifficulty: 'NONE',
+  },
   SKILL_TRACE: {
     id: 'SKILL_TRACE',
     team: TEAMS.DEFENDER,
@@ -427,6 +443,8 @@ export const COMMAND_TYPES = {
   HACKER_BREACH_PORT: 'HACKER_BREACH_PORT',
   HACKER_START_DOWNLOAD: 'HACKER_START_DOWNLOAD',
   DEFENDER_CUT_DOWNLOAD: 'DEFENDER_CUT_DOWNLOAD',
+  DEFENDER_BLOCK_INTRUSION: 'DEFENDER_BLOCK_INTRUSION',
+  HACKER_START_INTRUSION: 'HACKER_START_INTRUSION',
   HACKER_RECON: 'HACKER_RECON',
   HACKER_INITIAL_ACCESS: 'HACKER_INITIAL_ACCESS',
   HACKER_PLANT_FOOTHOLD: 'HACKER_PLANT_FOOTHOLD',

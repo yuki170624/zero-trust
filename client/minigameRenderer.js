@@ -100,7 +100,7 @@ export class MinigameRenderer {
           <p class="jp-guide">${escapeHtml(payload.instructionJp || '')}</p>
           <div class="mg-timer-row">
             <div class="mg-timer-track"><div class="mg-timer-fill" style="width:100%"></div></div>
-            <span class="mg-timer-text">${(mg.timeLimitMs / 1000).toFixed(1)}s</span>
+            <span class="mg-timer-text">${mg.timeLimitMs > 0 ? (mg.timeLimitMs / 1000).toFixed(1) + 's' : '∞ (時間制限なし)'}</span>
           </div>
           <div id="mg-stage"></div>
         </div>
@@ -131,6 +131,9 @@ export class MinigameRenderer {
         this._renderHackingDeviceCells();
       }, intervalMs);
     }
+
+    // 時間制限なし（limitMs <= 0）の場合はカウントダウン・自動タイムアウトを行わない
+    if (!limitMs || limitMs <= 0) return;
 
     const tick = (now) => {
       if (this.currentId !== myId) return;

@@ -360,7 +360,7 @@ export const BALANCE = {
   // BSOD（5秒固定＋連発防止クールダウン）
   BSOD_DURATION_MS: 5000,
   BSOD_IMMUNITY_MS: 45000,
-  INCIDENT_ESCALATION_MS: 38000, // 通知無視で放置すると重大被害へ悪化するまでの時間
+  INCIDENT_ESCALATION_MS: 25000, // 通知無視で放置すると重大被害へ悪化するまでの時間
 
   STANCE_MODIFIERS: {
     FAST: { timeMultiplier: 0.7, noiseMultiplier: 1.6 },

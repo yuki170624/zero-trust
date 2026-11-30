@@ -1079,6 +1079,7 @@ class ZeroTrustApp {
     this._renderConsoleIntel(view);
     this._renderTaskManager(view);
     this._renderThreatAnalyzer(view);
+    this._renderDisruptedOverlays(view);
     this._renderTeamMails(view);
 
     const lastLogId = view.logs && view.logs.length > 0 ? view.logs[view.logs.length - 1].id : 'none';
@@ -1187,41 +1188,50 @@ class ZeroTrustApp {
 
   _renderThreatAnalyzer(view) {
     const list = view.incidents || [];
-    const sig = JSON.stringify(list);
+    const sig = list.map((i) => `${i.id}:${i.escalated ? 1 : 0}:${Math.ceil(i.remainingEscalationMs / 1000)}`).join('|');
     if (sig === this.cache.incidentsSig) return;
     this.cache.incidentsSig = sig;
 
     const box = document.getElementById('threat-incidents-list');
     if (list.length === 0) {
-      box.innerHTML = '<div class="jp-guide">✅ 現在、システムへの進行中の妨害はありません。</div>';
+      box.innerHTML = '<div class="jp-guide">✅ 現在、相手からの妨害はありません。安全です！</div>';
       return;
     }
 
     box.innerHTML = list
-      .map(
-        (inc) => `
-        <div class="mini-card" style="margin-bottom:6px;">
-          <div><strong>⚠ [${inc.type}]</strong></div>
-          <div class="jp-guide" style="font-size:12px;">${inc.investigated ? escapeHtml(inc.clueJp || '') : '未調査：「調査する」を押すと原因が分かります。'}</div>
-          <div style="display:flex; gap:6px; margin-top:6px;">
-            <button type="button" class="os-btn" data-inv-inc="${inc.id}">調査する</button>
-            <button type="button" class="os-btn primary" data-res-inc="${inc.id}" data-res-mg="${inc.recommendedDefenseMinigame}">防御ミニゲーム実行</button>
+      .map((inc) => {
+        const sec = Math.ceil((inc.remainingEscalationMs || 0) / 1000);
+        const timerLine = inc.escalated
+          ? '<span class="clue-red">⚠ 放置したため被害が発生中！今すぐ直してください！</span>'
+          : `<span class="clue-red">⏱ あと ${sec}秒 放置するとエラー／ブルースクリーン発生！</span>`;
+        const isTaskMgr = inc.type === 'STEALTH_PROCESS';
+        return `
+        <div class="mini-card" style="margin-bottom:8px; border-left:4px solid #dc2626;">
+          <div style="font-weight:700; font-size:13px;">⚠ ${escapeHtml(inc.titleJp || inc.type)}</div>
+          <div style="font-size:11px; margin:4px 0;">${timerLine}</div>
+          <div class="jp-guide" style="font-size:12px;">${escapeHtml(inc.clueJp || '')}</div>
+          <div style="display:flex; gap:6px; margin-top:8px;">
+            ${
+              isTaskMgr
+                ? `<button type="button" class="os-btn primary" data-open-tm="1">タスク マネージャーを開いて直す</button>`
+                : `<button type="button" class="os-btn primary" data-res-inc="${inc.id}" data-res-mg="${inc.recommendedDefenseMinigame}">🛡️ 防御ミニゲームで直す</button>`
+            }
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
 
-    box.querySelectorAll('[data-inv-inc]').forEach((btn) => {
+    box.querySelectorAll('[data-open-tm]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this._sendCommand(COMMAND_TYPES.INVESTIGATE_INCIDENT, { incidentId: btn.dataset.invInc });
-        this.cache.incidentsSig = '';
-        this._renderGame();
+        sound.uiClick();
+        this._openAppWindow('win-taskmgr');
       });
     });
 
     box.querySelectorAll('[data-res-inc]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        sound.uiClick();
         this.state.pendingAction = {
           commandType: COMMAND_TYPES.RESOLVE_INCIDENT,
           payload: { incidentId: btn.dataset.resInc },
@@ -1231,6 +1241,34 @@ class ZeroTrustApp {
         this._renderGame();
       });
     });
+  }
+
+  _renderDisruptedOverlays(view) {
+    const disrupted = view.self.disruptedApps || {};
+    for (const [winId, win] of this.winManager.windows.entries()) {
+      const info = disrupted[winId];
+      let ov = win.el.querySelector('.win-error-overlay');
+      if (info) {
+        if (!ov) {
+          ov = document.createElement('div');
+          ov.className = 'win-error-overlay';
+          const is404 = info.type === '404';
+          ov.innerHTML = `
+            <div class="win-error-code">${is404 ? '404' : 'ERROR 503'}</div>
+            <div class="win-error-title">${is404 ? '404 Not Found — 画面が見つかりません' : '応答なし — アプリがクラッシュしました'}</div>
+            <div class="win-error-desc">相手からの妨害攻撃を受けた（または放置した）ため、この画面は使えなくなりました。「Security Center」で防御ミニゲームをクリアすると元に戻ります。</div>
+            <button type="button" class="os-btn primary">🛡️ Security Center を開いて直す</button>
+          `;
+          ov.querySelector('button').addEventListener('click', () => {
+            sound.uiClick();
+            this._openAppWindow('win-threat');
+          });
+          win.el.appendChild(ov);
+        }
+      } else if (ov) {
+        ov.remove();
+      }
+    }
   }
 
   // IP探しルート2: メールアプリの「送信元情報（Header）を表示」で赤文字IP表示

@@ -249,8 +249,9 @@ export class GameEngine {
       this._triggerVulnerabilityDrift();
     }
 
-    // 期限切れミニゲーム自動失敗
+    // 期限切れミニゲーム自動失敗（timeLimitMs <= 0 は時間制限なし）
     for (const [playerId, mg] of this.activeMinigames.entries()) {
+      if (!mg.timeLimitMs || mg.timeLimitMs <= 0) continue;
       const limitWithGrace = mg.startedAtMs + mg.timeLimitMs + BALANCE.MINIGAME_LATENCY_GRACE_MS;
       if (this.elapsedMs > limitWithGrace) {
         this.activeMinigames.delete(playerId);
@@ -542,15 +543,16 @@ export class GameEngine {
       escalated: false,
       difficulty: spec.defenseDifficulty,
       targetAppId: null,
+      titleJp: '相手からの妨害攻撃',
       clueJp: '',
-      recommendedApp: '',
+      penaltyJp: '放置するとブルースクリーンや画面エラーが発生します',
+      recommendedApp: APPS.THREAT_ANALYZER,
       recommendedDefenseMinigame: MINIGAME_TYPES.LOG_ANOMALY,
     };
 
     const targetPlayers = [...this.players.values()].filter((p) => p.team === targetTeam);
 
     if (spec.incidentType === INCIDENT_TYPES.STEALTH_PROCESS) {
-      // 通知なし。タスクマネージャーに赤文字プロセスを注入し、操作を重くする
       const rogueName = this.prng.pick(ROGUE_PROCESS_NAMES);
       const pid = this.prng.int(4200, 8900);
       for (const tp of targetPlayers) {
@@ -561,71 +563,79 @@ export class GameEngine {
           incidentId: inc.id,
         });
       }
-      inc.clueJp = `異常な高負荷プロセス「${rogueName} (PID:${pid})」がバックグラウンドで稼働中。`;
+      inc.titleJp = 'PCが重くなる妨害（偽アプリ起動）';
+      inc.clueJp = `「${rogueName}」という偽アプリが裏で動いてPCを重くしています。「タスク マネージャー」を開いて赤文字の行を終了してください。`;
+      inc.penaltyJp = '放置するとPCがずっと重いままになり、操作が遅くなります。';
       inc.recommendedApp = APPS.TASK_MANAGER;
     } else if (spec.incidentType === INCIDENT_TYPES.MALWARE) {
-      inc.clueJp = 'メモリ領域 C:\Windows\Temp\ldr.dll に不正プログラムが常駐。隔離と駆除が必要。';
-      inc.recommendedApp = targetTeam === TEAMS.DEFENDER ? APPS.QUARANTINE : APPS.FIREWALL_CENTER;
+      inc.titleJp = 'ウイルス感染（ブルースクリーンの危険）';
+      inc.clueJp = '相手があなたのPCにウイルスを送り込みました！下の「防御ミニゲームで直す」を押してウイルスを消してください。';
+      inc.penaltyJp = '放置するとブルースクリーンになって5秒間操作できなくなります！';
+      inc.recommendedApp = APPS.THREAT_ANALYZER;
       inc.recommendedDefenseMinigame = MINIGAME_TYPES.GRID_MEMORY;
       this._pushOsNotification(targetTeam, {
         id: `notif-${this.eventSeq++}`,
         incidentId: inc.id,
-        sourceApp: 'Firewall Security Center',
-        targetAppId: APPS.FIREWALL_CENTER,
-        title: 'セキュリティ警告',
-        messageJp: '不審なプログラムを検出しました。',
+        sourceApp: 'Security Center',
+        targetAppId: APPS.THREAT_ANALYZER,
+        title: 'ウイルス警告',
+        messageJp: 'ウイルスを検出！放置するとブルースクリーンになります。Security Center で直してください。',
         timeMs: this.elapsedMs,
       });
     } else if (spec.incidentType === INCIDENT_TYPES.TRAFFIC_FLOOD) {
-      inc.clueJp = '外部IP帯域から毎秒9万件超の異常パケットが流入中。異常通信のフィルタリング遮断が必要。';
-      inc.recommendedApp = APPS.NETWORK_MONITOR;
+      inc.titleJp = '大量アクセス攻撃（画面エラーの危険）';
+      inc.clueJp = '相手から大量のゴミ通信が送りつけられています！下の「防御ミニゲームで直す」で [FLOOD] を選んで遮断してください。';
+      inc.penaltyJp = '放置すると操作画面が「404エラー」になって使えなくなります！';
+      inc.recommendedApp = APPS.THREAT_ANALYZER;
       inc.recommendedDefenseMinigame = MINIGAME_TYPES.TRAFFIC_FILTER;
       this._pushOsNotification(targetTeam, {
         id: `notif-${this.eventSeq++}`,
         incidentId: inc.id,
-        sourceApp: 'Network Monitor',
-        targetAppId: APPS.NETWORK_MONITOR,
-        title: 'ネットワーク警告',
-        messageJp: '異常な通信量を検出しました。',
+        sourceApp: 'Security Center',
+        targetAppId: APPS.THREAT_ANALYZER,
+        title: '通信エラー警告',
+        messageJp: '大量アクセス攻撃を受けています！放置すると画面が404エラーになります。',
         timeMs: this.elapsedMs,
       });
     } else if (spec.incidentType === INCIDENT_TYPES.APP_DISRUPT) {
-      const victimApp =
-        targetTeam === TEAMS.DEFENDER
-          ? this.prng.pick([APPS.VULN_SCANNER, APPS.QUARANTINE, APPS.THREAT_ANALYZER])
-          : APPS.ATTACK_CONSOLE;
-      const mode = this.prng.chance(0.5) ? 'ANR' : '404';
-      inc.targetAppId = victimApp;
+      const victimWin = targetTeam === TEAMS.HACKER ? 'win-console' : 'win-explorer';
+      const victimName = victimWin === 'win-console' ? 'コマンド プロンプト' : 'エクスプローラー';
+      const mode = this.prng.chance(0.5) ? '404' : 'ERROR';
+      inc.targetAppId = victimWin;
       for (const tp of targetPlayers) {
-        tp.disruptedApps[victimApp] = {
+        tp.disruptedApps[victimWin] = {
           type: mode,
           untilMs: this.elapsedMs + spec.durationMs,
           incidentId: inc.id,
         };
       }
-      inc.clueJp = `アプリ「${victimApp}」の応答モジュールが破損（${mode}状態）。診断と復旧操作が必要。`;
-      inc.recommendedApp = targetTeam === TEAMS.DEFENDER ? APPS.RECOVERY_CENTER : victimApp;
+      inc.titleJp = `画面クラッシュ攻撃（${victimName}がエラー）`;
+      inc.clueJp = `相手が「${victimName}」を壊して ${mode === '404' ? '404エラー' : '応答なしエラー'} にしました！下の「防御ミニゲームで直す」を押して直してください。`;
+      inc.penaltyJp = '放置するとブルースクリーンが発生します！';
+      inc.recommendedApp = APPS.THREAT_ANALYZER;
       inc.recommendedDefenseMinigame = MINIGAME_TYPES.WIRE_BYPASS;
       this._pushOsNotification(targetTeam, {
         id: `notif-${this.eventSeq++}`,
         incidentId: inc.id,
-        sourceApp: victimApp,
-        targetAppId: victimApp,
-        title: 'アプリケーション異常',
-        messageJp: 'アプリケーションの動作に異常が発生しました。',
+        sourceApp: 'Security Center',
+        targetAppId: APPS.THREAT_ANALYZER,
+        title: '画面エラー発生',
+        messageJp: `${victimName}がエラーで壊されました！Security Center で直してください。`,
         timeMs: this.elapsedMs,
       });
     } else if (spec.incidentType === INCIDENT_TYPES.UNAUTHORIZED_ACCESS) {
-      inc.clueJp = '未承認の外部セッションが監査ポートへ接続中。アクセス履歴から接続元を特定し遮断が必要。';
-      inc.recommendedApp = APPS.SECURITY_CENTER;
+      inc.titleJp = '不正アクセス（乗っ取りの危険）';
+      inc.clueJp = '相手があなたのPCをのぞき見しようとしています！下の「防御ミニゲームで直す」で怪しい行を選んで追い出してください。';
+      inc.penaltyJp = '放置すると操作画面が404エラーになり、発覚度も上がります！';
+      inc.recommendedApp = APPS.THREAT_ANALYZER;
       inc.recommendedDefenseMinigame = MINIGAME_TYPES.LOG_ANOMALY;
       this._pushOsNotification(targetTeam, {
         id: `notif-${this.eventSeq++}`,
         incidentId: inc.id,
         sourceApp: 'Security Center',
-        targetAppId: APPS.SECURITY_CENTER,
-        title: 'アクセス警告',
-        messageJp: '未確認の接続元を検出しました。',
+        targetAppId: APPS.THREAT_ANALYZER,
+        title: '不正アクセス警告',
+        messageJp: '不正アクセスを検出！放置すると画面エラーやブルースクリーンになります。',
         timeMs: this.elapsedMs,
       });
     }
@@ -700,13 +710,23 @@ export class GameEngine {
   _escalateIncident(inc) {
     const targetPlayers = [...this.players.values()].filter((p) => p.team === inc.targetTeam);
     for (const tp of targetPlayers) {
-      if (inc.type === INCIDENT_TYPES.MALWARE) {
+      if (inc.type === INCIDENT_TYPES.MALWARE || inc.type === INCIDENT_TYPES.APP_DISRUPT) {
+        // 放置するとブルースクリーン発生！
         this._triggerBsodIfAllowed(tp, inc);
         tp.resourceCapPenalty = Math.min(30, tp.resourceCapPenalty + 15);
-      } else if (inc.type === INCIDENT_TYPES.TRAFFIC_FLOOD) {
-        tp.resource = Math.max(0, tp.resource - 25);
-      } else if (inc.type === INCIDENT_TYPES.UNAUTHORIZED_ACCESS && inc.targetTeam === TEAMS.HACKER) {
-        this._addNoise(18, 'web-01', 'Trace lock confirmed external intrusion');
+      } else {
+        // 放置すると操作中の画面（コマンドプロンプトやEdge）が404エラーになる！
+        const victimWin = inc.targetTeam === TEAMS.HACKER ? 'win-console' : 'win-edge';
+        inc.targetAppId = victimWin;
+        tp.disruptedApps[victimWin] = {
+          type: '404',
+          untilMs: this.elapsedMs + 30000,
+          incidentId: inc.id,
+        };
+        tp.resource = Math.max(0, tp.resource - 20);
+        if (inc.targetTeam === TEAMS.HACKER) {
+          this._addNoise(15, 'web-01', 'Unresolved interference caused system 404 fault');
+        }
       }
     }
     this._emitEvent('INCIDENT_ESCALATED', { incidentId: inc.id, type: inc.type });
@@ -1352,12 +1372,15 @@ export class GameEngine {
       .map((i) => ({
         id: i.id,
         type: i.type,
+        titleJp: i.titleJp,
+        penaltyJp: i.penaltyJp,
         startedAtMs: i.startedAtMs,
+        remainingEscalationMs: Math.max(0, BALANCE.INCIDENT_ESCALATION_MS - (this.elapsedMs - i.startedAtMs)),
         investigated: i.investigated,
         escalated: i.escalated,
         targetAppId: i.targetAppId,
-        clueJp: i.investigated ? i.clueJp : null,
-        recommendedApp: i.investigated ? i.recommendedApp : null,
+        clueJp: i.clueJp,
+        recommendedApp: i.recommendedApp,
         recommendedDefenseMinigame: i.recommendedDefenseMinigame,
       }));
 

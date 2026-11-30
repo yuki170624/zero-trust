@@ -194,7 +194,7 @@ export function createMinigameSession(prng, playerId, type, context = {}, elapse
         playerId,
         type,
         prompt: 'LIGHTS_OUT_4x4',
-        timeLimitMs: 22000,
+        timeLimitMs: 0, // 時間制限なし（クリアするまで続行可能）
         startedAtMs: elapsedMs,
         clientPayload: {
           instructionJp: 'マスを押すと「押したマス＋上下左右」の点灯が反転します。すべてのマスを消灯（OFF）にしてください。',
@@ -530,10 +530,10 @@ export function applyMinigameStepAction(session, payload) {
 }
 
 export function gradeMinigameSubmission(session, rawAnswer, elapsedMs) {
-  if (elapsedMs > session.timeLimitMs + 1500) {
+  if (session.timeLimitMs > 0 && elapsedMs > session.timeLimitMs + 1500) {
     return MINIGAME_GRADES.FAIL;
   }
-  const fastBonus = elapsedMs <= session.timeLimitMs * 0.55;
+  const fastBonus = session.timeLimitMs > 0 ? elapsedMs <= session.timeLimitMs * 0.55 : true;
 
   switch (session.type) {
     case MINIGAME_TYPES.HACKING_DEVICE: {

@@ -447,6 +447,34 @@ export class GameEngine {
       return { ok: true, result: { success: true } };
     }
 
+    // ポートハック・パケット盗聴・SQLインジェクション・ブルートフォースの直接効果
+    if (spec.id === 'PORT_HACK' || spec.id === 'PACKET_SNIFF') {
+      const targetNode = this.nodeMap.get(payload.nodeId ?? 'web-01');
+      if (targetNode) {
+        for (const h of targetNode.holes) {
+          if (!h.patched) h.discoveredByHacker = true;
+        }
+        this._appendLog(targetNode.id, 'INFO', `${spec.label.toUpperCase()}: ${targetNode.hostname} の開放ポートと弱点を特定しました`, TEAMS.HACKER);
+      }
+    } else if (spec.id === 'SQL_INJECTION') {
+      const fileNode = this.nodeMap.get('file-01');
+      if (fileNode) {
+        this.hackerState.locatedTargetFile = true;
+        this._completeObjective('obj-locate-file');
+        this._appendLog('file-01', 'INFO', 'SQL_INJECTION: データベースから機密ファイルの位置を特定しました！', TEAMS.HACKER);
+      }
+    } else if (spec.id === 'BRUTE_FORCE') {
+      const targetNode = this.nodeMap.get(payload.nodeId ?? 'web-01');
+      if (targetNode && !targetNode.isolated) {
+        targetNode.compromised = true;
+        targetNode.activeSessions += 1;
+        this.hackerState.currentNodeId = targetNode.id;
+        this._completeObjective('obj-initial-access');
+        this._appendLog(targetNode.id, 'WARN', `BRUTE_FORCE: ${targetNode.hostname} の認証を強行突破しました！`, TEAMS.HACKER);
+        this._checkHackerVictory();
+      }
+    }
+
     // 相手陣営への同時進行インシデント発生
     const targetTeam = player.team === TEAMS.HACKER ? TEAMS.DEFENDER : TEAMS.HACKER;
     if (spec.id === 'SKILL_TRACE') {

@@ -1,15 +1,19 @@
-/* ZERO TRUST - フラット・実機OS風UI（サウンドレス完全対応） */
+/* ZERO TRUST v0.4.0 - 本物そっくりの Windows 11 デスクトップ再現 UI */
 :root {
-  --bg-desktop: #060a06;
-  --bg-panel: #0b120b;
-  --bg-header: #111d11;
-  --fg-primary: #22c55e;
-  --fg-muted: #15803d;
-  --fg-diagram: #f8fafc;
-  --fg-warn: #facc15;
-  --fg-danger: #ef4444;
-  --border-color: #22c55e;
-  --font-mono: Consolas, Menlo, "Courier New", monospace;
+  --win-accent: #0067c0;
+  --win-accent-hover: #005a9e;
+  --win-bg-mica: rgba(243, 243, 243, 0.92);
+  --win-bg-solid: #ffffff;
+  --win-bg-subtle: #f3f3f3;
+  --win-border: rgba(0, 0, 0, 0.14);
+  --win-text: #1a1a1a;
+  --win-text-muted: #5c5c5c;
+  --win-danger: #c42b1c;
+  --win-warn: #9d5d00;
+  --win-success: #0f7b0f;
+  --win-shadow: 0 12px 32px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12);
+  --font-ui: "Segoe UI Variable", "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", Menlo, monospace;
 }
 
 * {
@@ -22,11 +26,11 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: var(--bg-desktop);
-  color: var(--fg-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.45;
+  color: var(--win-text);
+  background: #0f172a;
   overflow: hidden;
   user-select: none;
 }
@@ -35,99 +39,136 @@ body {
   display: none !important;
 }
 
+/* Windows 11 Bloom 壁紙バリエーション */
+.wp-bloom {
+  background:
+    radial-gradient(ellipse 65% 55% at 52% 48%, rgba(96, 205, 255, 0.92) 0%, rgba(0, 120, 212, 0.78) 38%, rgba(0, 58, 128, 0.95) 75%),
+    radial-gradient(ellipse 50% 40% at 35% 60%, rgba(160, 230, 255, 0.65) 0%, transparent 65%),
+    linear-gradient(135deg, #d8ecff 0%, #7ec2f8 35%, #005fb8 70%, #002b5c 100%);
+}
+
+.wp-sunset {
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 45%, rgba(255, 180, 120, 0.85) 0%, rgba(210, 80, 110, 0.75) 45%, rgba(45, 25, 70, 0.95) 85%),
+    linear-gradient(135deg, #fde68a 0%, #f97316 40%, #9d174d 80%, #1e1b4b 100%);
+}
+
+.wp-dark {
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 48%, rgba(30, 64, 175, 0.7) 0%, rgba(15, 23, 42, 0.96) 75%),
+    linear-gradient(135deg, #0f172a 0%, #020617 100%);
+}
+
+/* 共通ボタン・入力（Windows 11 Fluent Design風） */
 .os-btn {
-  background: var(--bg-panel);
-  color: var(--fg-primary);
-  border: 1px solid var(--border-color);
-  font-family: var(--font-mono);
+  background: #ffffff;
+  color: var(--win-text);
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-bottom-color: rgba(0, 0, 0, 0.28);
+  border-radius: 5px;
+  font-family: var(--font-ui);
   font-size: 12px;
-  padding: 5px 10px;
+  padding: 6px 12px;
   cursor: pointer;
 }
 
 .os-btn:hover:not(:disabled) {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
+  background: #f5f5f5;
 }
 
 .os-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .os-btn.primary {
-  font-weight: bold;
-  border-width: 2px;
+  background: var(--win-accent);
+  color: #ffffff;
+  border-color: var(--win-accent);
+  font-weight: 600;
+}
+
+.os-btn.primary:hover:not(:disabled) {
+  background: var(--win-accent-hover);
 }
 
 .os-btn.selected {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
-  font-weight: bold;
+  background: var(--win-accent);
+  color: #ffffff;
+  border-color: var(--win-accent);
 }
 
 .os-btn.danger-btn {
-  border-color: var(--fg-danger);
-  color: var(--fg-danger);
+  background: #fff5f5;
+  color: var(--win-danger);
+  border-color: rgba(196, 43, 28, 0.4);
 }
 
 .os-btn.danger-btn:hover:not(:disabled) {
-  background: var(--fg-danger);
-  color: #fff;
+  background: var(--win-danger);
+  color: #ffffff;
 }
 
 .os-input,
 .os-select {
-  background: #020402;
-  color: var(--fg-diagram);
-  border: 1px solid var(--border-color);
-  font-family: var(--font-mono);
+  background: #ffffff;
+  color: var(--win-text);
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.35);
+  border-radius: 5px;
+  font-family: var(--font-ui);
   font-size: 13px;
-  padding: 5px 8px;
+  padding: 6px 10px;
 }
 
 .os-input:focus,
 .os-select:focus {
-  outline: 1px solid var(--fg-diagram);
+  outline: none;
+  border-bottom-color: var(--win-accent);
 }
 
 .jp-guide {
-  color: var(--fg-diagram);
+  color: var(--win-text);
   font-size: 13px;
   margin: 5px 0;
 }
 
-/* スクリーン切り替え */
+/* 起動・モード選択・ロビー・リザルト画面 */
 .screen {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 16px;
 }
 
 .terminal-card {
   width: 100%;
-  max-width: 780px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-color);
-  max-height: 94vh;
-  overflow-y: auto;
+  max-width: 760px;
+  background: var(--win-bg-mica);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 10px;
+  box-shadow: var(--win-shadow);
+  overflow: hidden;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .terminal-card-body {
-  padding: 18px;
+  padding: 20px;
+  overflow-y: auto;
 }
 
 .ascii-title {
-  color: var(--fg-diagram);
-  font-size: 20px;
-  font-weight: bold;
-  letter-spacing: 2px;
+  color: var(--win-text);
+  font-size: 22px;
+  font-weight: 700;
   margin: 0 0 8px 0;
-  border-bottom: 1px solid var(--border-color);
-  padding-bottom: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--win-border);
 }
 
 .form-grid {
@@ -135,26 +176,30 @@ body {
   grid-template-columns: 170px 1fr;
   gap: 10px;
   align-items: center;
-  margin: 12px 0;
+  margin: 14px 0;
 }
 
 .briefing-terminal {
-  background: #020402;
-  border: 1px solid var(--border-color);
-  padding: 10px;
-  min-height: 80px;
+  background: #0c0c0c;
+  color: #4ade80;
+  font-family: var(--font-mono);
+  border-radius: 6px;
+  padding: 12px;
+  min-height: 85px;
   margin-bottom: 12px;
   white-space: pre-wrap;
 }
 
 .directive-box {
-  border: 1px solid var(--border-color);
-  padding: 10px;
-  background: rgba(0, 0, 0, 0.35);
+  background: #ffffff;
+  border: 1px solid var(--win-border);
+  border-left: 4px solid var(--win-accent);
+  border-radius: 6px;
+  padding: 10px 12px;
   margin-bottom: 12px;
 }
 
-/* 仮想 Windows 11 風デスクトップ */
+/* 仮想 Windows 11 デスクトップ全体 */
 #screen-game {
   padding: 0;
   flex-direction: column;
@@ -166,94 +211,94 @@ body {
   position: relative;
   flex: 1;
   overflow: hidden;
-  background: var(--bg-desktop);
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
 }
 
-/* ステルス負荷プロセス感染中の視覚的違和感（カーソル変化＆ステータス警告） */
 .desktop-workspace.is-lagging {
   cursor: progress;
 }
 
-/* デスクトップアイコン群（左端縦列） */
+/* デスクトップアイコン（本物のWindows 11風） */
 .desktop-icons {
   position: absolute;
-  left: 10px;
-  top: 10px;
-  bottom: 10px;
+  left: 12px;
+  top: 12px;
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   flex-wrap: wrap;
   align-content: flex-start;
-  gap: 8px;
+  gap: 6px;
   z-index: 2;
 }
 
 .desktop-icon {
   position: relative;
-  width: 86px;
+  width: 82px;
   padding: 6px 4px;
-  background: rgba(0, 0, 0, 0.45);
+  background: transparent;
   border: 1px solid transparent;
-  color: var(--fg-diagram);
-  font-family: var(--font-mono);
+  border-radius: 5px;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  font-family: var(--font-ui);
   font-size: 11px;
   text-align: center;
   cursor: pointer;
 }
 
 .desktop-icon:hover {
-  border-color: var(--border-color);
-  background: var(--bg-header);
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .desktop-icon-glyph {
   display: block;
-  font-size: 15px;
-  font-weight: bold;
-  color: var(--fg-primary);
+  font-size: 24px;
+  line-height: 1.2;
   margin-bottom: 3px;
 }
 
 .desktop-icon-badge {
   position: absolute;
   top: 2px;
-  right: 2px;
-  background: var(--fg-danger);
-  color: #fff;
+  right: 4px;
+  background: var(--win-danger);
+  color: #ffffff;
+  border-radius: 999px;
   font-size: 10px;
-  font-weight: bold;
-  padding: 0 4px;
+  font-weight: 700;
+  padding: 0 5px;
 }
 
-/* 左上常駐 MISSION OBJECTIVES パネル（ドラッグ移動＆折りたたみ可） */
+/* 左上常駐 MISSION OBJECTIVES パネル（分かりやすい手順ガイド） */
 .mission-hud-panel {
   position: absolute;
-  left: 110px;
-  top: 10px;
+  left: 200px;
+  top: 12px;
   width: 340px;
-  background: var(--bg-panel);
-  border: 2px solid var(--border-color);
+  background: var(--win-bg-mica);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  border-radius: 10px;
+  box-shadow: var(--win-shadow);
   z-index: 15;
+  overflow: hidden;
 }
 
 .mission-hud-header {
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border-color);
-  padding: 4px 8px;
+  background: rgba(0, 103, 192, 0.12);
+  border-bottom: 1px solid var(--win-border);
+  padding: 6px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-weight: bold;
+  font-weight: 700;
   font-size: 12px;
   cursor: move;
 }
 
 .mission-hud-body {
-  padding: 8px;
+  padding: 10px;
 }
 
 .mission-hud-panel.is-collapsed .mission-hud-body {
@@ -261,46 +306,50 @@ body {
 }
 
 .next-cmd-box {
-  background: #020402;
-  border: 1px solid var(--fg-warn);
-  padding: 6px 8px;
-  margin-bottom: 6px;
-  color: var(--fg-diagram);
+  background: #ffffff;
+  border: 1px solid rgba(0, 103, 192, 0.35);
+  border-left: 4px solid var(--win-accent);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
   font-size: 12px;
 }
 
 .next-cmd-code {
   display: block;
-  color: var(--fg-warn);
-  font-weight: bold;
-  margin-top: 3px;
+  background: #1e1e1e;
+  color: #4ade80;
+  font-family: var(--font-mono);
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin: 6px 0;
+  font-size: 12px;
   user-select: text;
 }
 
 .objective-item {
   font-size: 12px;
   padding: 2px 0;
-  color: var(--fg-diagram);
+  color: var(--win-text);
 }
 
 .objective-item.done {
-  color: var(--fg-primary);
+  color: var(--win-success);
   text-decoration: line-through;
 }
 
-/* アプリケーションウィンドウ */
+/* Windows 11 アプリケーションウィンドウ */
 .os-window {
   position: absolute;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-color);
+  background: var(--win-bg-solid);
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 9px;
+  box-shadow: var(--win-shadow);
   display: flex;
   flex-direction: column;
-  min-width: 280px;
-  min-height: 170px;
-}
-
-.os-window.active-window {
-  border-width: 2px;
+  min-width: 300px;
+  min-height: 200px;
+  overflow: hidden;
 }
 
 .os-window.minimized,
@@ -313,68 +362,68 @@ body {
   top: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  border-radius: 0;
 }
 
 .os-win-header {
-  height: 28px;
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border-color);
-  padding: 0 8px;
+  height: 34px;
+  background: #f3f3f3;
+  border-bottom: 1px solid var(--win-border);
+  padding: 0 6px 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  font-weight: bold;
+  font-weight: 600;
   cursor: move;
   flex-shrink: 0;
 }
 
 .os-win-controls {
   display: inline-flex;
-  gap: 4px;
+  height: 100%;
 }
 
 .os-win-btn {
   background: transparent;
-  color: var(--fg-diagram);
-  border: 1px solid var(--border-color);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 1px 5px;
+  color: var(--win-text);
+  border: none;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  width: 36px;
+  height: 100%;
   cursor: pointer;
 }
 
 .os-win-btn:hover {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.os-win-btn[data-action="close"]:hover {
+  background: #c42b1c;
+  color: #ffffff;
 }
 
 .os-win-body {
-  padding: 8px;
+  padding: 12px;
   overflow-y: auto;
   flex: 1;
+  background: #ffffff;
 }
 
-/* アプリ妨害（404 / 応答なし）オーバーレイ */
-.app-disrupt-box {
-  border: 2px solid var(--fg-danger);
-  background: #140505;
-  padding: 12px;
-  color: var(--fg-diagram);
-}
-
-/* ネットワークマップ */
+/* ターミナル＆ネットワークマップ（黒画面はコンソール内のみ） */
 .net-svg {
   width: 100%;
-  height: 215px;
-  background: #020402;
-  border: 1px solid var(--border-color);
+  height: 205px;
+  background: #0f172a;
+  border-radius: 6px;
+  border: 1px solid #334155;
 }
 
 .net-edge {
-  stroke: var(--fg-diagram);
+  stroke: #94a3b8;
   stroke-width: 1.5;
-  opacity: 0.45;
+  opacity: 0.6;
 }
 
 .net-node {
@@ -382,85 +431,129 @@ body {
 }
 
 .net-node-rect {
-  fill: var(--bg-panel);
-  stroke: var(--fg-diagram);
+  fill: #1e293b;
+  stroke: #cbd5e1;
   stroke-width: 1.5;
+  rx: 5;
 }
 
 .net-node.is-selected .net-node-rect {
-  stroke: var(--fg-warn);
+  stroke: #facc15;
   stroke-width: 2.5;
 }
 
 .net-node.is-current .net-node-rect {
-  fill: #122b18;
-  stroke: var(--fg-primary);
+  fill: #14532d;
+  stroke: #4ade80;
   stroke-width: 2.5;
 }
 
 .net-node.is-isolated .net-node-rect {
-  stroke: var(--fg-danger);
+  stroke: #ef4444;
   stroke-dasharray: 4 2;
 }
 
 .net-node-label {
-  fill: var(--fg-diagram);
+  fill: #f8fafc;
   font-size: 11px;
-  font-weight: bold;
+  font-weight: 700;
 }
 
 .net-node-sub {
-  fill: var(--fg-primary);
+  fill: #7dd3fc;
   font-size: 10px;
 }
 
-/* ターミナル出力＆入力行 */
 .terminal-output {
-  background: #020402;
-  border: 1px solid var(--border-color);
-  padding: 6px;
+  background: #0c0c0c;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  border-radius: 6px;
+  padding: 8px;
   height: 110px;
   overflow-y: auto;
   font-size: 12px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .log-warn {
-  color: var(--fg-warn);
+  color: #facc15;
 }
 
 .log-danger {
-  color: var(--fg-danger);
+  color: #f87171;
+  font-weight: 700;
 }
 
 .cmd-input-row {
   display: flex;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .cmd-input-row .os-input {
   flex: 1;
+  font-family: var(--font-mono);
 }
 
-/* Windows 11 風下部タスクバー */
+/* Windows 11 中央揃え半透明タスクバー */
 .os-taskbar {
-  height: 36px;
-  background: var(--bg-header);
-  border-top: 1px solid var(--border-color);
-  padding: 0 10px;
-  display: flex;
+  height: 46px;
+  background: rgba(243, 243, 243, 0.88);
+  backdrop-filter: blur(22px);
+  border-top: 1px solid rgba(255, 255, 255, 0.6);
+  padding: 0 12px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
+  z-index: 40;
 }
 
-.taskbar-left,
-.taskbar-right {
+.taskbar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.taskbar-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win11-start-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 8px;
+}
+
+.win11-start-btn:hover {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.win11-start-btn span {
+  background: #0078d4;
+  border-radius: 1px;
+}
+
+.taskbar-search {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  width: 170px;
+  color: var(--win-text);
 }
 
 .taskbar-windows {
@@ -468,88 +561,215 @@ body {
   align-items: center;
   gap: 4px;
   overflow-x: auto;
-  max-width: 44vw;
+  max-width: 36vw;
 }
 
 .taskbar-win-btn {
-  background: var(--bg-panel);
-  color: var(--fg-diagram);
-  border: 1px solid var(--border-color);
-  font-family: var(--font-mono);
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--win-text);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-bottom: 3px solid var(--win-accent);
+  border-radius: 5px;
+  font-family: var(--font-ui);
   font-size: 11px;
-  padding: 3px 7px;
+  padding: 5px 9px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .taskbar-win-btn.is-minimized {
-  opacity: 0.6;
+  border-bottom-color: #94a3b8;
+  opacity: 0.75;
 }
 
 .taskbar-win-btn.has-badge {
-  border-color: var(--fg-danger);
-  color: var(--fg-warn);
-  font-weight: bold;
+  border-bottom-color: var(--win-danger);
+  color: var(--win-danger);
+  font-weight: 700;
+}
+
+.taskbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.tray-clock {
+  text-align: right;
+  line-height: 1.2;
+  font-size: 11px;
 }
 
 .meter-box {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: 11px;
 }
 
 .meter-track {
-  width: 72px;
-  height: 10px;
-  border: 1px solid var(--fg-diagram);
-  background: #020402;
+  width: 64px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.14);
+  overflow: hidden;
 }
 
 .meter-fill {
   height: 100%;
-  background: var(--fg-primary);
+  background: var(--win-accent);
   width: 0%;
 }
 
 .meter-fill.warn {
-  background: var(--fg-warn);
+  background: #d97706;
 }
 
 .meter-fill.danger {
-  background: var(--fg-danger);
+  background: var(--win-danger);
 }
 
-/* 右下 Windows 風通知ポップアップ */
+/* スタートメニュー */
+.start-menu {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 54px;
+  width: 480px;
+  max-width: 94vw;
+  background: rgba(243, 243, 243, 0.96);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 10px;
+  box-shadow: var(--win-shadow);
+  padding: 16px;
+  z-index: 55;
+}
+
+.start-pinned-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.start-app-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 8px 4px;
+  text-align: center;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--win-text);
+}
+
+.start-app-btn:hover {
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+/* 右クリックメニュー */
+.context-menu {
+  position: fixed;
+  width: 210px;
+  background: rgba(250, 250, 250, 0.96);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  box-shadow: var(--win-shadow);
+  padding: 4px;
+  z-index: 70;
+}
+
+.context-menu button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  padding: 7px 10px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.context-menu button:hover {
+  background: rgba(0, 103, 192, 0.12);
+}
+
+/* Windows標準アプリ（メモ帳・電卓・Edge） */
+.notepad-area {
+  width: 100%;
+  height: 210px;
+  border: 1px solid var(--win-border);
+  border-radius: 4px;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  resize: none;
+}
+
+.calc-display {
+  background: #f3f3f3;
+  border: 1px solid var(--win-border);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: right;
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+}
+
+.calc-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.calc-grid button {
+  padding: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 通知ポップアップ（右下） */
 .toast-container {
   position: fixed;
-  right: 12px;
-  bottom: 44px;
+  right: 14px;
+  bottom: 56px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  z-index: 60;
+  gap: 8px;
+  z-index: 65;
   max-width: 340px;
 }
 
 .os-toast {
-  background: var(--bg-panel);
-  border: 2px solid var(--fg-warn);
-  color: var(--fg-diagram);
-  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--win-border);
+  border-left: 4px solid var(--win-accent);
+  border-radius: 8px;
+  box-shadow: var(--win-shadow);
+  color: var(--win-text);
+  padding: 10px 12px;
   font-size: 12px;
   cursor: pointer;
 }
 
 .os-toast.danger {
-  border-color: var(--fg-danger);
+  border-left-color: var(--win-danger);
 }
 
-/* 5秒 Blue Screen (BSOD) ゲーム内演出（静的でフラット） */
+/* 5秒 Blue Screen (BSOD) */
 .bsod-overlay {
   position: fixed;
   inset: 0;
-  background: #005a9e;
+  background: #0078d7;
   color: #ffffff;
   z-index: 95;
   display: flex;
@@ -563,7 +783,7 @@ body {
 }
 
 .bsod-sad {
-  font-size: 64px;
+  font-size: 72px;
   margin: 0 0 16px 0;
 }
 
@@ -571,7 +791,7 @@ body {
 .mg-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -582,12 +802,14 @@ body {
 .mg-dialog {
   width: 100%;
   max-width: 600px;
-  background: var(--bg-panel);
-  border: 2px solid var(--border-color);
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: var(--win-shadow);
+  overflow: hidden;
 }
 
 .mg-body {
-  padding: 14px;
+  padding: 16px;
 }
 
 .mg-timer-row {
@@ -600,29 +822,32 @@ body {
 .mg-timer-track {
   flex: 1;
   height: 10px;
-  border: 1px solid var(--fg-diagram);
-  background: #020402;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
 }
 
 .mg-timer-fill {
   height: 100%;
-  background: var(--fg-primary);
+  background: var(--win-accent);
 }
 
 .mg-code-box {
-  background: #020402;
-  border: 1px solid var(--border-color);
+  background: #0f172a;
+  color: #4ade80;
+  border-radius: 6px;
   padding: 10px;
+  font-family: var(--font-mono);
   font-size: 16px;
-  font-weight: bold;
-  color: var(--fg-diagram);
+  font-weight: 700;
   text-align: center;
   margin-bottom: 10px;
 }
 
 .mg-hint-box {
   font-size: 12px;
-  color: var(--fg-warn);
+  color: var(--win-warn);
+  font-weight: 600;
   margin-bottom: 8px;
 }
 
@@ -635,23 +860,23 @@ body {
   flex: 1;
 }
 
-/* 1. Hacking Device */
 .mg-hd-banner {
-  background: #020402;
-  border: 1px solid var(--fg-warn);
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 6px;
   padding: 8px;
   text-align: center;
   margin-bottom: 10px;
-  font-weight: bold;
-  color: var(--fg-diagram);
+  font-weight: 700;
 }
 
 .mg-hd-target-tok {
   display: inline-block;
-  border: 1px solid var(--fg-warn);
+  border: 1px solid #facc15;
+  border-radius: 4px;
   padding: 2px 8px;
   margin: 0 4px;
-  color: var(--fg-warn);
+  color: #facc15;
   font-size: 16px;
 }
 
@@ -661,9 +886,10 @@ body {
 }
 
 .mg-hd-cell {
-  background: #020402;
-  color: var(--fg-primary);
-  border: 1px solid var(--border-color);
+  background: #0f172a;
+  color: #38bdf8;
+  border: 1px solid #334155;
+  border-radius: 4px;
   padding: 6px 2px;
   font-family: var(--font-mono);
   font-size: 14px;
@@ -671,11 +897,10 @@ body {
 }
 
 .mg-hd-cell:hover {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
+  background: var(--win-accent);
+  color: #ffffff;
 }
 
-/* 2. Laptop Hack */
 .mg-lh-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -684,16 +909,16 @@ body {
 }
 
 .mg-lh-card {
-  border: 2px solid var(--border-color);
-  background: #020402;
+  border: 2px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
   padding: 10px 6px;
   text-align: center;
 }
 
 .mg-lh-num {
   font-size: 28px;
-  font-weight: bold;
-  color: var(--fg-diagram);
+  font-weight: 700;
 }
 
 .mg-lh-shape {
@@ -708,12 +933,12 @@ body {
 }
 
 .mg-lh-qblock {
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--win-border);
+  border-radius: 6px;
   padding: 8px;
-  background: #020402;
+  background: #f8fafc;
 }
 
-/* 3. Lights Out & 4. Grid Memory & 5. Number Sequence */
 .mg-lo-grid,
 .mg-gm-grid {
   display: grid;
@@ -734,11 +959,12 @@ body {
 .mg-gm-cell,
 .mg-ns-cell {
   height: 48px;
-  background: #020402;
-  color: var(--fg-diagram);
-  border: 1px solid var(--border-color);
+  background: #1e293b;
+  color: #ffffff;
+  border: 1px solid #475569;
+  border-radius: 6px;
   font-family: var(--font-mono);
-  font-weight: bold;
+  font-weight: 700;
   font-size: 14px;
   cursor: pointer;
 }
@@ -748,11 +974,10 @@ body {
 .mg-gm-cell.is-hit,
 .mg-ns-cell.has-num,
 .mg-ns-cell.is-hit {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
+  background: #16a34a;
+  color: #ffffff;
 }
 
-/* 6. Pattern Match */
 .mg-pm-wrap {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -768,16 +993,15 @@ body {
 
 .mg-pm-box {
   flex: 1;
-  border: 1px solid var(--border-color);
-  background: #020402;
+  border: 1px solid var(--win-border);
+  border-radius: 4px;
+  background: #f8fafc;
   padding: 6px;
   text-align: center;
-  font-weight: bold;
-  color: var(--fg-diagram);
+  font-weight: 700;
   margin-bottom: 6px;
 }
 
-/* 7. Wire Bypass */
 .mg-wire-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -791,23 +1015,23 @@ body {
 }
 
 .mg-wire-btn {
-  background: #020402;
-  border: 2px solid var(--border-color);
+  background: #0f172a;
+  border: 2px solid #cbd5e1;
+  border-radius: 6px;
   padding: 8px;
   font-family: var(--font-mono);
-  font-weight: bold;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .mg-wire-btn.is-selected {
-  outline: 2px solid #fff;
+  outline: 3px solid var(--win-accent);
 }
 
 .mg-wire-btn.is-connected {
   opacity: 0.4;
 }
 
-/* 10. Log Anomaly & 11. Traffic Filter */
 .mg-log-choices,
 .mg-tf-list {
   display: flex;
@@ -818,9 +1042,10 @@ body {
 .mg-log-choice,
 .mg-tf-row {
   text-align: left;
-  background: #020402;
-  color: var(--fg-diagram);
-  border: 1px solid var(--border-color);
+  background: #f8fafc;
+  color: var(--win-text);
+  border: 1px solid var(--win-border);
+  border-radius: 5px;
   padding: 7px 10px;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -828,24 +1053,23 @@ body {
 }
 
 .mg-log-choice:hover {
-  background: var(--fg-primary);
-  color: var(--bg-desktop);
+  background: var(--win-accent);
+  color: #ffffff;
 }
 
-/* 12. Sync Timing */
 .mg-sync-track {
   position: relative;
   height: 28px;
-  background: #020402;
-  border: 1px solid var(--border-color);
+  background: #0f172a;
+  border-radius: 6px;
 }
 
 .mg-sync-zone {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: var(--fg-primary);
-  opacity: 0.5;
+  background: #22c55e;
+  opacity: 0.6;
 }
 
 .mg-sync-cursor {
@@ -853,10 +1077,9 @@ body {
   top: 0;
   bottom: 0;
   width: 4px;
-  background: var(--fg-diagram);
+  background: #ffffff;
 }
 
-/* テーブル共通 */
 .os-table {
   width: 100%;
   border-collapse: collapse;
@@ -865,24 +1088,26 @@ body {
 
 .os-table th,
 .os-table td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-  padding: 4px 6px;
+  border-bottom: 1px solid var(--win-border);
+  padding: 5px 6px;
   text-align: left;
 }
 
 .proc-rogue {
-  color: var(--fg-danger);
-  font-weight: bold;
+  color: var(--win-danger);
+  font-weight: 700;
+  background: #fff5f5;
 }
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
   gap: 8px;
 }
 
 .mini-card {
-  border: 1px solid var(--border-color);
-  background: #020402;
+  border: 1px solid var(--win-border);
+  border-radius: 6px;
+  background: #f8fafc;
   padding: 8px;
 }

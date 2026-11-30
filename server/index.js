@@ -217,38 +217,20 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (!boundRoom || !boundSeat) return;
-    const targetSeat = boundSeat;
-    const targetRoom = boundRoom;
-    targetSeat.connected = false;
-    targetSeat.ws = null;
-    targetSeat.disconnectedAt = Date.now();
-
-    if (targetRoom.engine) {
-      let tempCpu = new CpuController({
-        playerId: targetSeat.playerId,
-        role: targetSeat.role,
+    boundSeat.connected = false;
+    boundSeat.ws = null;
+    boundSeat.disconnectedAt = Date.now();
+    // 試合中切断時は60秒CPU代行を追加
+    if (boundRoom.engine) {
+      const tempCpu = new CpuController({
+        playerId: boundSeat.playerId,
+        role: boundSeat.role,
         difficulty: DIFFICULTIES.NORMAL,
-        seed: targetRoom.engine.seed,
+        seed: boundRoom.engine.seed,
       });
-      targetRoom.cpus.push(tempCpu);
-
-      // 60秒経過しても未復帰ならCPU席として確定し、復帰した場合は代行CPUを解除
-      setTimeout(() => {
-        targetRoom.cpus = targetRoom.cpus.filter((c) => c !== tempCpu);
-        if (!targetSeat.connected && targetRoom.engine && targetRoom.engine.status === 'RUNNING') {
-          targetSeat.isCpu = true;
-          targetRoom.cpus.push(
-            new CpuController({
-              playerId: targetSeat.playerId,
-              role: targetSeat.role,
-              difficulty: DIFFICULTIES.NORMAL,
-              seed: targetRoom.engine.seed,
-            })
-          );
-        }
-      }, 60000);
+      boundRoom.cpus.push(tempCpu);
     }
-    broadcastRoomState(targetRoom);
+    broadcastRoomState(boundRoom);
   });
 });
 

@@ -153,6 +153,9 @@ export class GameEngine {
     this.defenderBuffs = {
       exploitDetectionUntilMs: 0,
     };
+    this.defenderState = {
+      securityCenterOpened: false,
+    };
 
     this.activeMinigames = new Map();
     this.verificationScan = {
@@ -1057,6 +1060,11 @@ export class GameEngine {
     const gradeMod = BALANCE.GRADE_MODIFIERS[grade];
 
     switch (type) {
+      case COMMAND_TYPES.DEFENDER_OPEN_SECURITY_CENTER: {
+        this.defenderState.securityCenterOpened = true;
+        return { ok: true };
+      }
+
       case COMMAND_TYPES.DEFENDER_CUT_DOWNLOAD: {
         if (!this.hackerState.downloadActive) {
           return { ok: false, error: '現在ファイル転送は行われていません' };
@@ -1493,6 +1501,39 @@ export class GameEngine {
             clientPayload: activeMg.clientPayload,
           }
         : null,
+      defenderProgress: isHacker
+        ? null
+        : (() => {
+            const clean = this.getCleanStateSummary();
+            const nextAuditNode = this.nodes.find((n) =>
+              n.holes.some((h) => !h.patched && !h.discoveredByDefender) ||
+              n.footholds.some((f) => !f.discoveredByDefender)
+            );
+            const nextPatchNode = this.nodes.find((n) =>
+              n.holes.some((h) => !h.patched && h.discoveredByDefender)
+            );
+            const nextPatchHole = nextPatchNode
+              ? nextPatchNode.holes.find((h) => !h.patched && h.discoveredByDefender)
+              : null;
+            const nextFootholdNode = this.nodes.find((n) =>
+              n.footholds.some((f) => f.discoveredByDefender)
+            );
+            const nextFoothold = nextFootholdNode
+              ? nextFootholdNode.footholds.find((f) => f.discoveredByDefender)
+              : null;
+            return {
+              securityCenterOpened: this.defenderState.securityCenterOpened,
+              unpatchedHoles: clean.unpatchedHoles,
+              sessions: clean.sessions,
+              footholds: clean.footholds,
+              isClean: clean.isClean,
+              nextAuditNodeId: nextAuditNode ? nextAuditNode.id : null,
+              nextPatchNodeId: nextPatchNode ? nextPatchNode.id : null,
+              nextPatchHoleId: nextPatchHole ? nextPatchHole.id : null,
+              nextFootholdNodeId: nextFootholdNode ? nextFootholdNode.id : null,
+              nextFootholdId: nextFoothold ? nextFoothold.id : null,
+            };
+          })(),
       verificationScan: isHacker
         ? null
         : {

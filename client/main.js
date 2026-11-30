@@ -316,6 +316,14 @@ class ZeroTrustApp {
     if (winId === 'win-console') {
       setTimeout(() => document.getElementById('input-console-cmd')?.focus(), 20);
     }
+    if (winId === 'win-threat') {
+      const v = this._currentView();
+      if (v && v.self.team === TEAMS.DEFENDER && !v.defenderProgress?.securityCenterOpened) {
+        this._sendCommand(COMMAND_TYPES.DEFENDER_OPEN_SECURITY_CENTER, {});
+        this.cache.missionSig = '';
+        this._renderGame();
+      }
+    }
     if (winId === 'win-explorer') {
       this._renderExplorer();
     }
@@ -804,13 +812,43 @@ class ZeroTrustApp {
     // Security Center（防衛側コントロール）
     const defBox = document.getElementById('defender-controls-box');
     defBox.innerHTML = `
-      <div style="font-weight:700; margin-bottom:6px;">防衛アクション</div>
+      <div style="font-weight:700; margin-bottom:6px;">防衛アクション（ホワイトハッカーの作業）</div>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="os-btn primary" id="btn-def-audit">🔍 社内サーバーを点検（弱点を探す）</button>
+        <button type="button" class="os-btn primary" id="btn-def-patch">🔧 見つかった弱点を修正（パッチ）</button>
         <button type="button" class="os-btn danger-btn" id="btn-def-cut">✂️ ファイル転送を強制遮断</button>
-        <button type="button" class="os-btn primary" id="btn-def-counter">🐌 敵PCに偽プロセス注入（遅延）</button>
+        <button type="button" class="os-btn" id="btn-def-counter">🐌 敵PCに偽プロセス注入（遅延）</button>
         <button type="button" class="os-btn" id="btn-def-trace">📡 逆探知 (Trace)</button>
       </div>
     `;
+    defBox.querySelector('#btn-def-audit').addEventListener('click', () => {
+      sound.uiClick();
+      const v = this._currentView();
+      const nodeId = v?.defenderProgress?.nextAuditNodeId || 'web-01';
+      this.state.pendingAction = {
+        commandType: COMMAND_TYPES.DEFENDER_AUDIT_NODE,
+        payload: { nodeId },
+        minigameType: MINIGAME_TYPES.HACKING_DEVICE,
+      };
+      this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: MINIGAME_TYPES.HACKING_DEVICE });
+      this._renderGame();
+    });
+    defBox.querySelector('#btn-def-patch').addEventListener('click', () => {
+      sound.uiClick();
+      const v = this._currentView();
+      const dp = v?.defenderProgress;
+      if (!dp?.nextPatchNodeId || !dp?.nextPatchHoleId) {
+        this._pushToast('修正できる弱点がまだ見つかっていません。先に「社内サーバーを点検」を押してください。', true);
+        return;
+      }
+      this.state.pendingAction = {
+        commandType: COMMAND_TYPES.DEFENDER_PATCH_HOLE,
+        payload: { nodeId: dp.nextPatchNodeId, holeId: dp.nextPatchHoleId },
+        minigameType: MINIGAME_TYPES.LIGHTS_OUT,
+      };
+      this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: MINIGAME_TYPES.LIGHTS_OUT });
+      this._renderGame();
+    });
     defBox.querySelector('#btn-def-cut').addEventListener('click', () => {
       const res = this._sendCommand(COMMAND_TYPES.DEFENDER_CUT_DOWNLOAD, {});
       this._pushToast(res?.ok ? 'ハッカーのファイル転送を遮断しました！' : `遮断不可: ${res?.error}`, !res?.ok);
@@ -1017,16 +1055,35 @@ class ZeroTrustApp {
       };
     }
 
-    // ホワイトハッカー側
+    // ホワイトハッカー側（具体的なステップ指示）
+    const dp = view.defenderProgress || {};
     if (ti.downloadActive) {
       return {
-        textJp: `【緊急】ハッカーが機密ファイル（${ti.downloadProgress}%）を抜き取り中！「Security Center」で「ファイル転送を強制遮断」を押してください！`,
-        cmdHint: 'Security Center → ファイル転送を強制遮断',
+        textJp: `【緊急】ハッカーが機密ファイル（${ti.downloadProgress}%）を抜き取り中！「Security Center」で「ファイル転送を強制遮断」を押して止めてください！`,
+        cmdHint: 'Security Center → ✂️ ファイル転送を強制遮断',
+      };
+    }
+    if (!dp.securityCenterOpened) {
+      return {
+        textJp: 'STEP 1: まずはデスクトップの「🛡️ Security Center」をクリックして開いてください。',
+        cmdHint: 'デスクトップの「Security Center」を開く',
+      };
+    }
+    if (dp.nextPatchHoleId) {
+      return {
+        textJp: `STEP 3: ${dp.nextPatchNodeId} に弱点が見つかりました！「Security Center」の「🔧 見つかった弱点を修正（パッチ）」を押して塞いでください（残り未修正: ${dp.unpatchedHoles}個）。`,
+        cmdHint: 'Security Center → 🔧 見つかった弱点を修正（パッチ）',
+      };
+    }
+    if (dp.nextAuditNodeId) {
+      return {
+        textJp: `STEP 2: 社内サーバーにまだ隠れた弱点（残り ${dp.unpatchedHoles}個）があります！「Security Center」の「🔍 社内サーバーを点検」を押して探してください。`,
+        cmdHint: 'Security Center → 🔍 社内サーバーを点検',
       };
     }
     return {
-      textJp: 'デスクトップの「🛡️ Security Center」を開き、ハッカーの侵入やファイル転送を監視・阻止してください。',
-      cmdHint: 'Security Center を開いて監視',
+      textJp: 'STEP 4: すべての弱点を修正完了！「Security Center」一番下の「最終検証（Verification Scan）を実行」をクリアすれば防衛側の勝利です！',
+      cmdHint: 'Security Center → 最終検証（Verification Scan）を実行',
     };
   }
 
@@ -1044,7 +1101,13 @@ class ZeroTrustApp {
         if (!this.state.seenNotifIds.has(n.id)) {
           this.state.seenNotifIds.add(n.id);
           sound.notify();
-          this._pushToast(`[${n.sourceApp}] ${n.messageJp}`, true, n.targetAppId);
+          this._pushWin11Notification({
+            appName: n.sourceApp || 'Windows セキュリティ',
+            title: n.title || 'セキュリティ警告',
+            body: n.messageJp,
+            isDanger: true,
+            targetWinId: 'win-threat',
+          });
         }
       }
     }
@@ -1135,20 +1198,31 @@ class ZeroTrustApp {
   _renderMissionHud(view) {
     const step = this._computeNextStepGuide(view);
     const ti = view.targetIntel;
-    const sig = `${step.cmdHint}|${ti.downloadProgress}|${ti.consoleOpened}|${ti.ipDiscovered}|${ti.portsScanned}|${ti.breachedAllPorts}`;
+    const dp = view.defenderProgress;
+    const sig = `${step.cmdHint}|${ti.downloadProgress}|${ti.consoleOpened}|${ti.ipDiscovered}|${ti.portsScanned}|${ti.breachedAllPorts}|${dp ? `${dp.securityCenterOpened}:${dp.unpatchedHoles}:${dp.nextAuditNodeId}:${dp.isClean}` : ''}`;
     if (sig === this.cache.missionSig) return;
     this.cache.missionSig = sig;
 
     document.getElementById('mission-next-text').textContent = step.textJp;
     document.getElementById('mission-next-cmd').textContent = step.cmdHint;
 
-    const checks = [
-      { label: 'Attack Console を開く', done: ti.consoleOpened },
-      { label: '相手のIPアドレスを見つける', done: ti.ipDiscovered },
-      { label: '空きポートをスキャンする', done: ti.portsScanned },
-      { label: 'すべてのポートを突破する', done: ti.breachedAllPorts },
-      { label: '機密ファイルを100%抜き取る', done: ti.downloadProgress >= 100 },
-    ];
+    const checks =
+      view.self.team === TEAMS.DEFENDER && dp
+        ? [
+            { label: 'Security Center を開く', done: dp.securityCenterOpened },
+            { label: '社内サーバーを点検して弱点を見つける', done: !dp.nextAuditNodeId },
+            { label: `弱点をすべて修正する（残り ${dp.unpatchedHoles}個）`, done: dp.unpatchedHoles === 0 },
+            { label: '相手からの妨害・ファイル抜き取りを防ぐ', done: (view.incidents || []).length === 0 && !ti.downloadActive },
+            { label: '最終検証（Verification Scan）に合格する', done: view.winner === TEAMS.DEFENDER },
+          ]
+        : [
+            { label: 'Attack Console を開く', done: ti.consoleOpened },
+            { label: '相手のIPアドレスを見つける', done: ti.ipDiscovered },
+            { label: '空きポートをスキャンする', done: ti.portsScanned },
+            { label: 'すべてのポートを突破する', done: ti.breachedAllPorts },
+            { label: '機密ファイルを100%抜き取る', done: ti.downloadProgress >= 100 },
+          ];
+
     const doneCount = checks.filter((c) => c.done).length;
     document.getElementById('mission-progress-text').textContent = `進行度: ${doneCount} / ${checks.length}`;
     document.getElementById('mission-obj-list').innerHTML = checks
@@ -1326,18 +1400,57 @@ class ZeroTrustApp {
   }
 
   _pushToast(text, isDanger = false, targetAppId = null) {
+    this._pushWin11Notification({
+      appName: 'Windows システム',
+      title: isDanger ? '注意' : '通知',
+      body: text,
+      isDanger,
+      targetWinId: targetAppId === APPS.THREAT_ANALYZER ? 'win-threat' : null,
+    });
+  }
+
+  _pushWin11Notification({ appName, title, body, isDanger = false, targetWinId = null }) {
     const container = document.getElementById('toast-container');
+    if (!container) return;
     const el = document.createElement('div');
-    el.className = 'os-toast' + (isDanger ? ' danger' : '');
-    el.textContent = text;
-    if (targetAppId) {
-      el.addEventListener('click', () => {
-        const iconBtn = document.querySelector(`[data-app-id="${targetAppId}"]`);
-        if (iconBtn) iconBtn.click();
-      });
-    }
+    el.className = 'win11-toast' + (isDanger ? ' is-danger' : '');
+    el.innerHTML = `
+      <div class="win11-toast-head">
+        <span class="win11-toast-app">${isDanger ? '🛡️' : '🔔'} ${escapeHtml(appName)}</span>
+        <button type="button" class="win11-toast-close" title="閉じる">×</button>
+      </div>
+      <div class="win11-toast-title">${escapeHtml(title)}</div>
+      <div class="win11-toast-body">${escapeHtml(body)}</div>
+      ${
+        targetWinId
+          ? `<div class="win11-toast-actions">
+               <button type="button" class="os-btn primary" data-toast-open="1">今すぐ開いて直す</button>
+               <button type="button" class="os-btn" data-toast-close="1">閉じる</button>
+             </div>`
+          : ''
+      }
+    `;
+
+    const closeToast = () => el.remove();
+    el.querySelector('.win11-toast-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeToast();
+    });
+    el.querySelector('[data-toast-close]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeToast();
+    });
+    el.querySelector('[data-toast-open]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.uiClick();
+      this._openAppWindow(targetWinId);
+      closeToast();
+    });
+
     container.appendChild(el);
-    setTimeout(() => el.remove(), 4500);
+    setTimeout(() => {
+      if (el.isConnected) el.remove();
+    }, isDanger ? 8500 : 4500);
   }
 
   _finishMatch(view) {

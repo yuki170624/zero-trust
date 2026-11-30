@@ -24,15 +24,15 @@ const NL = String.fromCharCode(10);
 
 const DESKTOP_APPS = [
   { winId: 'win-console', appId: APPS.ATTACK_CONSOLE, glyph: '💻', label: 'Attack Console' },
-  { winId: 'win-malware', appId: APPS.MALWARE_LAB, glyph: '🦠', label: 'Cyber Weapons' },
   { winId: 'win-threat', appId: APPS.THREAT_ANALYZER, glyph: '🛡️', label: 'Security Center' },
-  { winId: 'win-explorer', appId: 'EXPLORER', glyph: '📁', label: 'エクスプローラー' },
   { winId: 'win-edge', appId: 'EDGE', glyph: '🌐', label: 'Microsoft Edge' },
+  { winId: 'win-mail', appId: APPS.TEAM_MAIL, glyph: '✉️', label: 'メール' },
+  { winId: 'win-explorer', appId: 'EXPLORER', glyph: '📁', label: 'エクスプローラー' },
+  { winId: 'win-netmon', appId: APPS.NETWORK_MONITOR, glyph: '📡', label: '通信モニター' },
   { winId: 'win-notepad', appId: 'NOTEPAD', glyph: '📝', label: 'メモ帳' },
   { winId: 'win-calc', appId: 'CALC', glyph: '🧮', label: '電卓' },
   { winId: 'win-taskmgr', appId: APPS.TASK_MANAGER, glyph: '📊', label: 'タスク マネージャー' },
   { winId: 'win-assist', appId: APPS.TECH_ASSIST, glyph: '💬', label: 'トラブル相談' },
-  { winId: 'win-mail', appId: APPS.TEAM_MAIL, glyph: '✉️', label: 'メール' },
   { winId: 'win-settings', appId: 'SETTINGS', glyph: '⚙️', label: '設定' },
 ];
 
@@ -45,17 +45,18 @@ class ZeroTrustApp {
       nickname: this.profile.nickname || 'Operator',
       playMode: 'PRACTICE',
       format: MATCH_FORMATS.ONE_V_ONE,
-      gameMode: GAME_MODES.DATA_EXFILTRATION,
+      gameMode: GAME_MODES.PORT_HACK_MODE,
       teamChoice: TEAMS.HACKER,
       difficulty: DIFFICULTIES.NORMAL,
       customSeed: '',
-      selectedNodeId: 'web-01',
-      stance: 'NORMAL',
       pendingAction: null,
       seenEventSeq: 0,
       seenNotifIds: new Set(),
-      consoleLines: ['Windows 11 ZERO TRUST 環境を起動しました。左上の MISSION OBJECTIVES を見ながら、Attack Console の入力欄にコマンドを打って進めてください。'],
+      consoleLines: ['Attack Console 起動完了。左上の MISSION OBJECTIVES を読んでコマンドを入力してください。'],
       calcExpr: '',
+      edgeSourceVisible: false,
+      mailHeaderVisible: false,
+      netmonTick: 0,
       ws: null,
       roomCode: '',
       onlinePlayerId: null,
@@ -64,8 +65,8 @@ class ZeroTrustApp {
 
     this.cache = {
       iconsMounted: false,
-      mapSig: '',
       missionSig: '',
+      intelSig: '',
       procsSig: '',
       mailsSig: '',
       incidentsSig: '',
@@ -120,7 +121,6 @@ class ZeroTrustApp {
     const ctxMenu = document.getElementById('desktop-context-menu');
     const desktopEl = document.getElementById('desktop-workspace');
 
-    // スタートメニュー開閉
     document.getElementById('btn-win11-start').addEventListener('click', (e) => {
       e.stopPropagation();
       sound.uiClick();
@@ -128,7 +128,6 @@ class ZeroTrustApp {
       ctxMenu.classList.add('hidden');
     });
 
-    // デスクトップ右クリックメニュー
     desktopEl.addEventListener('contextmenu', (e) => {
       if (e.target.closest('.os-window') || e.target.closest('.mission-hud-panel')) return;
       e.preventDefault();
@@ -154,11 +153,10 @@ class ZeroTrustApp {
         if (act === 'notepad') this.winManager.open('win-notepad');
         else if (act === 'settings') this.winManager.open('win-settings');
         else if (act === 'taskmgr') this.winManager.open('win-taskmgr');
-        else if (act === 'refresh') this._pushToast('デスクトップを最新の情報に更新しました。', false);
+        else if (act === 'refresh') this._pushToast('デスクトップを更新しました。', false);
       });
     });
 
-    // タスクバー検索でアプリを起動
     const searchInput = document.getElementById('taskbar-search');
     searchInput.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -166,21 +164,19 @@ class ZeroTrustApp {
       if (!q) return;
       const found = DESKTOP_APPS.find((a) => a.label.toLowerCase().includes(q));
       if (found) {
-        this.winManager.open(found.winId);
+        this._openAppWindow(found.winId);
         searchInput.value = '';
       } else {
-        this._pushToast(`「${q}」に一致するアプリが見つかりませんでした。`, false);
+        this._pushToast(`「${q}」に一致するアプリが見つかりません。`, false);
       }
     });
 
-    // スタートメニューから試合終了
     document.getElementById('btn-start-exit').addEventListener('click', () => {
       startMenu.classList.add('hidden');
       this._stopDesktopLoop();
       this._showScreen('MODE');
     });
 
-    // 壁紙切替（設定アプリ）
     document.querySelectorAll('[data-wp]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const wp = btn.dataset.wp;
@@ -188,11 +184,10 @@ class ZeroTrustApp {
         desktopEl.classList.add(wp);
         document.body.classList.remove('wp-bloom', 'wp-sunset', 'wp-dark');
         document.body.classList.add(wp);
-        this._pushToast('デスクトップ壁紙を変更しました。', false);
       });
     });
 
-    // 電卓ロジック
+    // 電卓
     const calcDisp = document.getElementById('calc-display');
     document.getElementById('calc-grid').querySelectorAll('[data-calc]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -219,35 +214,94 @@ class ZeroTrustApp {
       });
     });
 
-    // Edge ブラウザ
-    document.getElementById('btn-edge-go').addEventListener('click', () => {
-      const url = document.getElementById('edge-url-input').value.trim();
+    // IP探しルート1: Microsoft Edge（ソースを表示 → 赤文字でIP判明）
+    document.getElementById('btn-edge-source').addEventListener('click', () => {
+      sound.uiClick();
+      const v = this._currentView();
+      const ip = v?.targetIntel?.ip || '10.0.1.10';
+      this.state.edgeSourceVisible = !this.state.edgeSourceVisible;
       const body = document.getElementById('edge-page-body');
-      if (url.includes('corp.local')) {
-        body.innerHTML = '<strong>CORP.LOCAL 社内ポータル</strong><p class="jp-guide">全サーバー稼働中。入口サーバー <code>web-01 (10.0.1.10)</code> から内部ネットワークへ接続されています。</p>';
+      if (this.state.edgeSourceVisible) {
+        body.innerHTML = `
+          <div style="font-family:var(--font-mono); font-size:12px;">
+            &lt;html&gt;&lt;head&gt;&lt;title&gt;CORP.LOCAL&lt;/title&gt;&lt;/head&gt;<br>
+            &lt;body&gt;<br>
+            &nbsp;&nbsp;<span class="clue-red">&lt;!-- 開発者メモ: テスト用サーバーIP = ${escapeHtml(ip)} --&gt;</span><br>
+            &nbsp;&nbsp;&lt;h1&gt;CORP.LOCAL 公式サイト&lt;/h1&gt;<br>
+            &lt;/body&gt;&lt;/html&gt;
+          </div>
+        `;
+        this._markIpDiscovered('Microsoft Edge のソース表示');
       } else {
-        body.innerHTML = '<strong>404 Not Found</strong><p class="jp-guide">指定された仮想ページは見つかりませんでした。</p>';
+        body.innerHTML = '<strong>CORP.LOCAL 公式サイト</strong><p class="jp-guide">ようこそ CORP.LOCAL へ。右上の「ソースを表示」を押すとHTMLソースを確認できます。</p>';
       }
     });
 
-    // エクスプローラー
+    document.getElementById('btn-edge-go').addEventListener('click', () => {
+      this.state.edgeSourceVisible = false;
+      const url = document.getElementById('edge-url-input').value.trim();
+      const body = document.getElementById('edge-page-body');
+      if (url.includes('corp.local')) {
+        body.innerHTML = '<strong>CORP.LOCAL 公式サイト</strong><p class="jp-guide">ようこそ CORP.LOCAL へ。右上の「ソースを表示」を押すとHTMLソースを確認できます。</p>';
+      } else {
+        body.innerHTML = '<strong>404 Not Found</strong><p class="jp-guide">ページが見つかりませんでした。</p>';
+      }
+    });
+
+    // IP探しルート3: エクスプローラー（ドキュメントの target_info.txt に赤文字でIP記載）
     document.querySelectorAll('[data-exp-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        sound.uiClick();
         const dir = btn.dataset.expDir;
         const box = document.getElementById('explorer-file-list');
+        const v = this._currentView();
+        const ip = v?.targetIntel?.ip || '10.0.1.10';
         if (dir === 'desktop') {
-          box.innerHTML = '<div>📄 mission_memo.txt (2 KB)</div><div>💻 Attack Console.lnk</div><div>🛡️ Security Center.lnk</div>';
+          box.innerHTML = '<div>💻 Attack Console.lnk</div><div>🌐 Microsoft Edge.lnk</div><div>✉️ メール.lnk</div>';
         } else if (dir === 'docs') {
-          box.innerHTML = '<div>📄 cyber_commands_guide.txt — scan / exploit / pivot / query / exfil</div><div>📄 defense_manual.txt — audit / patch / isolate</div>';
+          box.innerHTML = `
+            <div style="margin-bottom:6px;"><strong>📄 target_info.txt（BOSSからの事前調査メモ）</strong></div>
+            <div style="background:#f8fafc; padding:8px; border:1px solid var(--win-border); font-family:var(--font-mono); font-size:12px;">
+              対象企業: corp.local<br>
+              入口サーバーIP: <span class="clue-red">${escapeHtml(ip)}</span><br>
+              ※ Attack Console で <code>scan ${escapeHtml(ip)}</code> を実行しろ。
+            </div>
+          `;
+          this._markIpDiscovered('エクスプローラーの target_info.txt');
         } else {
-          const v = this._currentView();
-          const f = v?.hackerFiles?.targetProgress;
-          box.innerHTML = f
-            ? `<div><strong>🔐 ${escapeHtml(f.name)}</strong> — 持ち出し進捗: ${f.exfiltratedChunks} / ${f.totalChunks}</div>`
-            : '<div>まだ機密ファイルは取得されていません。Attack Console で「SQL Injection」または「query」を実行してください。</div>';
+          const pct = v?.targetIntel?.downloadProgress || 0;
+          box.innerHTML = v?.targetIntel?.breachedAllPorts
+            ? `<div><strong>🔐 ${escapeHtml(v.targetIntel.secretFileName)}</strong> — 抜き取り進捗: <span class="clue-red">${pct}%</span></div>`
+            : '<div>まだサーバーに侵入できていません。先にポートを突破してください。</div>';
         }
       });
     });
+  }
+
+  _markIpDiscovered(routeName) {
+    const v = this._currentView();
+    if (v && v.self.team === TEAMS.HACKER && !v.targetIntel?.ipDiscovered) {
+      this._sendCommand(COMMAND_TYPES.HACKER_DISCOVER_IP, {});
+      this._pushToast(`🎯 ${routeName} からターゲットIP（${v.targetIntel.ip}）を特定しました！`, false);
+      this.cache.missionSig = '';
+      this.cache.intelSig = '';
+      this._renderGame();
+    }
+  }
+
+  _openAppWindow(winId) {
+    this.winManager.open(winId);
+    if (winId === 'win-console') {
+      const v = this._currentView();
+      if (v && v.self.team === TEAMS.HACKER && !v.targetIntel?.consoleOpened) {
+        this._sendCommand(COMMAND_TYPES.HACKER_OPEN_CONSOLE, {});
+        this.cache.missionSig = '';
+        this._renderGame();
+      }
+    }
+    if (winId === 'win-netmon') {
+      this._markIpDiscovered('通信モニター');
+    }
   }
 
   _initMissionHudDrag() {
@@ -324,16 +378,6 @@ class ZeroTrustApp {
       this._showScreen('MODE');
     });
 
-    document.getElementById('btn-create-online-room').addEventListener('click', () => {
-      sound.uiClick();
-      this._connectWebSocket('CREATE_ROOM');
-    });
-
-    document.getElementById('btn-join-online-room').addEventListener('click', () => {
-      sound.uiClick();
-      this._connectWebSocket('JOIN_ROOM', document.getElementById('input-room-code').value.trim().toUpperCase());
-    });
-
     document.getElementById('btn-enter-briefing').addEventListener('click', () => {
       sound.uiClick();
       if (this.state.playMode === 'PRACTICE' || !this.engine) {
@@ -349,7 +393,6 @@ class ZeroTrustApp {
       this._startDesktopLoop();
     });
 
-
     document.getElementById('form-console-cmd').addEventListener('submit', (e) => {
       e.preventDefault();
       const input = document.getElementById('input-console-cmd');
@@ -358,23 +401,6 @@ class ZeroTrustApp {
       if (!raw) return;
       sound.keyClick();
       this._handleConsoleCommand(raw);
-    });
-
-    document.querySelectorAll('[data-stance]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sound.uiClick();
-        this.state.stance = btn.dataset.stance;
-        document.querySelectorAll('[data-stance]').forEach((b) => {
-          b.classList.toggle('selected', b.dataset.stance === this.state.stance);
-        });
-      });
-    });
-
-    document.querySelectorAll('[data-launch-cyber]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sound.uiClick();
-        this._triggerCyberAction(btn.dataset.launchCyber);
-      });
     });
 
     document.querySelectorAll('[data-symptom]').forEach((btn) => {
@@ -446,23 +472,6 @@ class ZeroTrustApp {
     });
   }
 
-  _triggerCyberAction(actionId) {
-    const res = this._sendCommand(COMMAND_TYPES.LAUNCH_CYBER_ACTION, {
-      actionId,
-      nodeId: this.state.selectedNodeId,
-    });
-    if (!res?.ok) {
-      this._pushToast(`実行不可: ${res?.error || 'クールダウンまたはCPU余力不足'}`, true);
-    } else {
-      const spec = CYBER_ACTIONS[actionId];
-      this.state.consoleLines.push(`[OK] ${spec?.titleJp || actionId} を実行しました！`);
-      this._pushToast(`⚡ ${spec?.titleJp || actionId} を実行しました！`, false);
-    }
-    this.cache.mapSig = '';
-    this.cache.missionSig = '';
-    this._renderGame();
-  }
-
   _showScreen(name) {
     this.state.screen = name;
     for (const [k, el] of Object.entries(this.screens)) {
@@ -476,52 +485,19 @@ class ZeroTrustApp {
       `モード: ${this.state.playMode} | 形式: ${this.state.format} | 陣営: ${this.state.teamChoice} | CPU難易度: ${this.state.difficulty}`;
   }
 
-  _connectWebSocket(actionType, roomCode = '') {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = SERVER_URL || `${proto}//${window.location.host}`;
-    try {
-      const ws = new WebSocket(url);
-      this.state.ws = ws;
-      ws.addEventListener('open', () => {
-        if (actionType === 'CREATE_ROOM') {
-          ws.send(JSON.stringify({ type: 'CREATE_ROOM', name: this.state.nickname, format: this.state.format, mode: this.state.gameMode }));
-        } else {
-          ws.send(JSON.stringify({ type: 'JOIN_ROOM', name: this.state.nickname, code: roomCode }));
-        }
-      });
-      ws.addEventListener('message', (ev) => {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.type === 'JOINED_ROOM') {
-          this.state.roomCode = msg.code;
-          this.state.onlinePlayerId = msg.playerId;
-          document.getElementById('online-room-status').textContent = `ルーム接続完了: [${msg.code}]`;
-          ws.send(JSON.stringify({ type: 'TOGGLE_READY' }));
-        } else if (msg.type === 'VIEW_UPDATE') {
-          this.state.onlineView = msg.view;
-          if (this.state.screen === 'GAME') this._renderGame();
-        }
-      });
-      ws.addEventListener('error', () => {
-        document.getElementById('online-room-status').textContent = 'サーバー未起動のためPracticeモードで開始できます。';
-      });
-    } catch {
-      document.getElementById('online-room-status').textContent = 'WebSocket未接続。次へ進むとPracticeで起動します。';
-    }
-  }
-
   _initPracticeMatch() {
     const seed = this.state.customSeed || `zt-${Date.now().toString(36)}`;
-    this.state.selectedNodeId = 'web-01';
-    this.state.stance = 'NORMAL';
     this.state.pendingAction = null;
     this.state.seenEventSeq = 0;
     this.state.seenNotifIds.clear();
-    this.state.onlineView = null;
-    this.cache.mapSig = '';
+    this.state.edgeSourceVisible = false;
+    this.state.mailHeaderVisible = false;
     this.cache.missionSig = '';
+    this.cache.intelSig = '';
     this.cache.procsSig = '';
     this.cache.mailsSig = '';
     this.cache.incidentsSig = '';
+    this.cache.logsSig = '';
 
     const isHacker = this.state.teamChoice === TEAMS.HACKER;
     const myId = isHacker ? 'p-hacker' : 'p-defender';
@@ -532,13 +508,6 @@ class ZeroTrustApp {
       { id: cpuId, name: `CPU_${this.state.difficulty}`, role: isHacker ? ROLES.RESPONDER : ROLES.OPERATOR, isCpu: true },
     ];
 
-    if (this.state.format === MATCH_FORMATS.TWO_V_TWO) {
-      players.push(
-        { id: 'p-ally-sup', name: 'Ally_Sup', role: isHacker ? ROLES.ANALYST : ROLES.MONITOR, isCpu: true },
-        { id: 'p-enemy-sup', name: 'Enemy_Sup', role: isHacker ? ROLES.MONITOR : ROLES.ANALYST, isCpu: true }
-      );
-    }
-
     this.engine = new GameEngine({ seed, format: this.state.format, mode: this.state.gameMode, players });
     this.cpuList = players
       .filter((p) => p.isCpu)
@@ -546,20 +515,14 @@ class ZeroTrustApp {
   }
 
   _myPlayerId() {
-    if (this.state.onlineView && this.state.onlinePlayerId) return this.state.onlinePlayerId;
     return this.state.teamChoice === TEAMS.HACKER ? 'p-hacker' : 'p-defender';
   }
 
   _currentView() {
-    if (this.state.onlineView) return this.state.onlineView;
     return this.engine ? this.engine.getViewFor(this._myPlayerId()) : null;
   }
 
   _sendCommand(type, payload = {}) {
-    if (this.state.ws && this.state.ws.readyState === 1 && this.state.onlinePlayerId) {
-      this.state.ws.send(JSON.stringify({ type: 'COMMAND', commandType: type, payload }));
-      return { ok: true };
-    }
     if (!this.engine) return { ok: false, error: 'NO_ENGINE' };
     return this.engine.dispatch({ playerId: this._myPlayerId(), type, payload });
   }
@@ -568,14 +531,13 @@ class ZeroTrustApp {
     const term = document.getElementById('briefing-term-text');
     const dir = document.getElementById('briefing-directive');
     const btn = document.getElementById('btn-launch-desktop');
-    const view = this._currentView();
     dir.classList.add('hidden');
     btn.disabled = true;
 
     const text = [
-      '> BOOTING WINDOWS 11 VIRTUAL DESKTOP...',
-      `> USER: ${this.state.nickname} | ROLE: ${this.state.teamChoice}`,
-      '> LOADING MISSION OBJECTIVES... [OK]',
+      '> BOOTING CLEAN WINDOWS 11 DESKTOP...',
+      `> TARGET: corp.local (IP未特定 — 自分で調査せよ)`,
+      '> OBJECTIVE: 機密ファイル PROJECT_ZERO.enc を奪取／防衛せよ [OK]',
     ].join(NL);
 
     term.textContent = '';
@@ -589,9 +551,12 @@ class ZeroTrustApp {
       term.textContent = text.slice(0, i);
       if (i >= text.length) {
         clearInterval(timer);
-        document.getElementById('brief-mission-text').textContent = view?.mission?.briefingJp || '';
-        document.getElementById('brief-restriction-text').textContent = view?.mission?.restrictionJp || 'ルール遵守';
-        document.getElementById('brief-bonus-text').textContent = view?.mission?.bonusJp || '高評価を狙え';
+        document.getElementById('brief-mission-text').textContent =
+          this.state.teamChoice === TEAMS.HACKER
+            ? 'ただのWindowsデスクトップから開始し、相手のIPを突き止め、ポートを突破して機密ファイル「PROJECT_ZERO.enc」を100%抜き取れ。'
+            : 'ハッカーの侵入と機密ファイル「PROJECT_ZERO.enc」の抜き取りを阻止し、システムを守り切れ。';
+        document.getElementById('brief-restriction-text').textContent = '転送中は防衛側が通信遮断や偽プロセスで妨害してくる。';
+        document.getElementById('brief-bonus-text').textContent = '左上の指示に従って自分の手で操作しよう。';
         dir.classList.remove('hidden');
         btn.disabled = false;
       }
@@ -602,7 +567,12 @@ class ZeroTrustApp {
     this._stopDesktopLoop();
     this._mountDesktopIconsAndApps();
     document.getElementById('start-user-label').textContent = `👤 ${this.state.nickname}`;
-    this.winManager.open(this.state.teamChoice === TEAMS.HACKER ? 'win-console' : 'win-threat');
+
+    // ★ v0.5.0: 試合開始直後はウィンドウを1つも開かない「ただの Windows 11 デスクトップ」から開始！
+    for (const win of this.winManager.windows.values()) {
+      this.winManager.close(win.id);
+    }
+
     this._renderGame();
 
     this.loopTimer = setInterval(() => {
@@ -611,6 +581,10 @@ class ZeroTrustApp {
           this.engine.step(TICK_INTERVAL_MS);
           for (const cpu of this.cpuList) cpu.update(this.engine);
           this._processEngineEvents();
+        }
+        this.state.netmonTick += 1;
+        if (this.state.netmonTick % 20 === 0) {
+          this._appendNetmonLine();
         }
         this._renderGame();
         const v = this._currentView();
@@ -637,6 +611,22 @@ class ZeroTrustApp {
     this.loopTimer = null;
     this.clockTimer = null;
     this.mgRenderer.clear();
+  }
+
+  _appendNetmonLine() {
+    const el = document.getElementById('netmon-stream');
+    const v = this._currentView();
+    if (!el || !v) return;
+    const isTarget = this.state.netmonTick % 60 === 0;
+    const line = document.createElement('div');
+    if (isTarget) {
+      line.innerHTML = `<span class="clue-red">[TARGET] TCP corp.local (${escapeHtml(v.targetIntel.ip)}) -> 通信検知</span>`;
+    } else {
+      line.textContent = `[OK] UDP 192.168.1.${(this.state.netmonTick % 40) + 2} -> dns.local heartbeat`;
+    }
+    el.appendChild(line);
+    while (el.children.length > 14) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
   }
 
   _mountDesktopIconsAndApps() {
@@ -669,62 +659,32 @@ class ZeroTrustApp {
       btn.addEventListener('click', () => {
         sound.uiClick();
         document.getElementById('start-menu').classList.add('hidden');
-        this.winManager.open(btn.dataset.openWin);
+        this._openAppWindow(btn.dataset.openWin);
       });
     });
 
-    // Cyber Weapons Lab の攻撃カード一覧
-    const cwIds = ['PORT_HACK', 'SQL_INJECTION', 'BRUTE_FORCE', 'PACKET_SNIFF', 'MALWARE_INJECT', 'STEALTH_TROJAN', 'TRAFFIC_FLOOD', 'ACCESS_DISRUPTOR'];
-    const cwBody = document.getElementById('app-cyber-weapons-body');
-    cwBody.innerHTML = `
-      <div class="card-grid">
-        ${cwIds
-          .map((id) => {
-            const s = CYBER_ACTIONS[id];
-            return `
-            <div class="mini-card">
-              <div><strong>${s.label}</strong></div>
-              <div class="jp-guide" style="font-size:11px;">${s.titleJp}</div>
-              <div style="font-size:11px; color:var(--win-warn);">CPU余力: ${s.resourceCost} / CD: ${Math.round(s.cooldownMs / 1000)}s</div>
-              <button type="button" class="os-btn primary" style="margin-top:6px; width:100%;" data-cw-exec="${id}">攻撃実行</button>
-            </div>
-          `;
-          })
-          .join('')}
-      </div>
-    `;
-    cwBody.querySelectorAll('[data-cw-exec]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sound.uiClick();
-        this._triggerCyberAction(btn.dataset.cwExec);
-      });
-    });
-
-    // Security Center の防衛コントロール
+    // Security Center（防衛側コントロール）
     const defBox = document.getElementById('defender-controls-box');
     defBox.innerHTML = `
-      <div style="font-weight:700; margin-bottom:6px;">防衛アクション（選択中: <span id="def-sel-node">web-01</span>）</div>
+      <div style="font-weight:700; margin-bottom:6px;">防衛アクション</div>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button type="button" class="os-btn primary" id="btn-def-audit">監査 (Audit)</button>
-        <button type="button" class="os-btn primary" id="btn-def-patch">修正 (Patch)</button>
-        <button type="button" class="os-btn danger-btn" id="btn-def-isolate">隔離 (Isolate)</button>
-        <button type="button" class="os-btn" id="btn-def-restore">復旧 (Restore)</button>
-        <button type="button" class="os-btn" id="btn-def-trace">逆探知 (Trace)</button>
-        <button type="button" class="os-btn" id="btn-def-lock">保護 (Lockdown)</button>
+        <button type="button" class="os-btn danger-btn" id="btn-def-cut">✂️ ファイル転送を強制遮断</button>
+        <button type="button" class="os-btn primary" id="btn-def-counter">🐌 敵PCに偽プロセス注入（遅延）</button>
+        <button type="button" class="os-btn" id="btn-def-trace">📡 逆探知 (Trace)</button>
       </div>
     `;
-    defBox.querySelector('#btn-def-audit').addEventListener('click', () => this._handleConsoleCommand(`audit ${this.state.selectedNodeId}`));
-    defBox.querySelector('#btn-def-patch').addEventListener('click', () => this._handleConsoleCommand(`patch ${this.state.selectedNodeId}`));
-    defBox.querySelector('#btn-def-isolate').addEventListener('click', () => {
-      const res = this._sendCommand(COMMAND_TYPES.DEFENDER_ISOLATE_NODE, { nodeId: this.state.selectedNodeId });
-      this._pushToast(res?.ok ? `${this.state.selectedNodeId} を隔離しました` : `隔離不可: ${res?.error}`, !res?.ok);
+    defBox.querySelector('#btn-def-cut').addEventListener('click', () => {
+      const res = this._sendCommand(COMMAND_TYPES.DEFENDER_CUT_DOWNLOAD, {});
+      this._pushToast(res?.ok ? 'ハッカーのファイル転送を遮断しました！' : `遮断不可: ${res?.error}`, !res?.ok);
     });
-    defBox.querySelector('#btn-def-restore').addEventListener('click', () => {
-      const res = this._sendCommand(COMMAND_TYPES.DEFENDER_RESTORE_NODE, { nodeId: this.state.selectedNodeId });
-      this._pushToast(res?.ok ? `${this.state.selectedNodeId} を復旧しました` : `復旧不可: ${res?.error}`, !res?.ok);
+    defBox.querySelector('#btn-def-counter').addEventListener('click', () => {
+      const res = this._sendCommand(COMMAND_TYPES.LAUNCH_CYBER_ACTION, { actionId: 'SKILL_COUNTERMEASURE' });
+      this._pushToast(res?.ok ? '敵PCに偽プロセスを送り込みました！' : `実行不可: ${res?.error}`, !res?.ok);
     });
-    defBox.querySelector('#btn-def-trace').addEventListener('click', () => this._triggerCyberAction('SKILL_TRACE'));
-    defBox.querySelector('#btn-def-lock').addEventListener('click', () => this._triggerCyberAction('SKILL_LOCKDOWN'));
+    defBox.querySelector('#btn-def-trace').addEventListener('click', () => {
+      const res = this._sendCommand(COMMAND_TYPES.LAUNCH_CYBER_ACTION, { actionId: 'SKILL_TRACE' });
+      this._pushToast(res?.ok ? '逆探知トレースを開始しました！' : `実行不可: ${res?.error}`, !res?.ok);
+    });
   }
 
   _handleConsoleCommand(raw) {
@@ -732,53 +692,71 @@ class ZeroTrustApp {
     const parts = raw.trim().split(/\s+/);
     const cmd = (parts[0] || '').toLowerCase();
     const arg1 = parts[1];
+    const v = this._currentView();
+    if (!v) return;
 
     if (cmd === 'help') {
-      this.state.consoleLines.push('コマンド一覧: scan [node] | exploit [node] | pivot [node] | query | exfil | scrub | audit [node] | patch [node]');
+      this.state.consoleLines.push('コマンド: lookup corp.local | scan <IP> | breach <PORT> | download PROJECT_ZERO.enc');
       this._renderGame();
       return;
     }
 
-    const view = this._currentView();
-    if (!view) return;
+    if (cmd === 'lookup') {
+      this._markIpDiscovered('lookup コマンド');
+      this.state.consoleLines.push(`[OK] corp.local のIPアドレスを発見: ${v.targetIntel.ip}`);
+      this._renderGame();
+      return;
+    }
 
-    let actionPlan = null;
     if (cmd === 'scan') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_RECON, payload: { nodeId: arg1 || this.state.selectedNodeId, stance: this.state.stance }, minigameType: MINIGAME_TYPES.HACKING_DEVICE };
-    } else if (cmd === 'exploit') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_INITIAL_ACCESS, payload: { nodeId: arg1 || this.state.selectedNodeId, stance: this.state.stance }, minigameType: MINIGAME_TYPES.LAPTOP_HACK };
-    } else if (cmd === 'pivot') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_LATERAL_MOVE, payload: { targetNodeId: arg1 || this.state.selectedNodeId, stance: this.state.stance }, minigameType: MINIGAME_TYPES.LIGHTS_OUT };
-    } else if (cmd === 'query') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_FILE_SEARCH, payload: { stance: this.state.stance }, minigameType: MINIGAME_TYPES.GRID_MEMORY };
-    } else if (cmd === 'exfil') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_EXFILTRATE, payload: { stance: this.state.stance }, minigameType: MINIGAME_TYPES.SYNC_TIMING };
-    } else if (cmd === 'scrub') {
-      actionPlan = { commandType: COMMAND_TYPES.HACKER_COVER_TRACKS, payload: { stance: this.state.stance }, minigameType: MINIGAME_TYPES.KEYPAD_HACK };
-    } else if (cmd === 'audit') {
-      actionPlan = { commandType: COMMAND_TYPES.DEFENDER_AUDIT_NODE, payload: { nodeId: arg1 || this.state.selectedNodeId }, minigameType: MINIGAME_TYPES.HACKING_DEVICE };
-    } else if (cmd === 'patch') {
-      const nodeId = arg1 || this.state.selectedNodeId;
-      const targetNode = view.nodes.find((n) => n.id === nodeId);
-      const holeId = targetNode?.holes?.[0]?.id;
-      if (!holeId) {
-        this.state.consoleLines.push(`[ヒント] 先に "audit ${nodeId}" で弱点を見つけてください。`);
+      const ip = arg1 || '';
+      if (ip !== v.targetIntel.ip) {
+        this.state.consoleLines.push(`[エラー] IPアドレスが正しくありません。まずは赤文字のIPを探して「scan <IP>」と打ってください。`);
         this._renderGame();
         return;
       }
-      actionPlan = { commandType: COMMAND_TYPES.DEFENDER_PATCH_HOLE, payload: { nodeId, holeId }, minigameType: MINIGAME_TYPES.LIGHTS_OUT };
-    } else {
-      this.state.consoleLines.push(`[エラー] 不明なコマンド "${cmd}"。`);
+      this.state.pendingAction = {
+        commandType: COMMAND_TYPES.HACKER_SCAN_IP,
+        payload: { ip },
+        minigameType: MINIGAME_TYPES.HACKING_DEVICE,
+      };
+      this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: MINIGAME_TYPES.HACKING_DEVICE });
       this._renderGame();
       return;
     }
 
-    this.state.pendingAction = actionPlan;
-    const res = this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: actionPlan.minigameType });
-    if (!res?.ok) {
-      this.state.pendingAction = null;
-      this.state.consoleLines.push(`[エラー] ${res?.error}`);
+    if (cmd === 'breach') {
+      const port = Number(arg1);
+      const portObj = (v.targetIntel.ports || []).find((p) => p.port === port);
+      if (!portObj) {
+        this.state.consoleLines.push(`[エラー] ポート ${arg1 || '?'} は見つかりません。先に scan で開いているポート番号を確認してください。`);
+        this._renderGame();
+        return;
+      }
+      const mgPool = [MINIGAME_TYPES.LAPTOP_HACK, MINIGAME_TYPES.LIGHTS_OUT, MINIGAME_TYPES.GRID_MEMORY];
+      const mgType = mgPool[(port % mgPool.length)];
+      this.state.pendingAction = {
+        commandType: COMMAND_TYPES.HACKER_BREACH_PORT,
+        payload: { port },
+        minigameType: mgType,
+      };
+      this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: mgType });
+      this._renderGame();
+      return;
     }
+
+    if (cmd === 'download') {
+      const res = this._sendCommand(COMMAND_TYPES.HACKER_START_DOWNLOAD, {});
+      if (!res?.ok) {
+        this.state.consoleLines.push(`[エラー] ${res?.error}`);
+      } else {
+        this.state.consoleLines.push(`[転送開始] ${v.targetIntel.secretFileName} の抜き取りを開始しました！100%まで守り切れ！`);
+      }
+      this._renderGame();
+      return;
+    }
+
+    this.state.consoleLines.push(`[エラー] 不明なコマンド「${cmd}」。左上の MISSION OBJECTIVES を見て入力してください。`);
     this._renderGame();
   }
 
@@ -800,17 +778,13 @@ class ZeroTrustApp {
     if (!pending) return;
 
     if (pending.isVerificationScan) {
-      const vsRes = this._sendCommand(COMMAND_TYPES.DEFENDER_COMPLETE_VERIFICATION_SCAN, { passedTasks: grade !== MINIGAME_GRADES.FAIL });
-      if (vsRes?.result?.status === 'NOT_CLEAN') {
-        const r = vsRes.result;
-        this._pushToast(`NOT CLEAN: 残セッション=${r.sessions}, 残裏口=${r.footholds}, 未修正ホール=${r.unpatchedHoles}`, true);
-      }
+      this._sendCommand(COMMAND_TYPES.DEFENDER_COMPLETE_VERIFICATION_SCAN, { passedTasks: grade !== MINIGAME_GRADES.FAIL });
       return;
     }
 
     if (grade === MINIGAME_GRADES.FAIL) {
       sound.warning();
-      this._pushToast('ギミック失敗（FAIL）。もう一度挑戦してください！', true);
+      this._pushToast('ギミック失敗（FAIL）。もう一度コマンドを入力して挑戦してください！', true);
       return;
     }
 
@@ -819,9 +793,9 @@ class ZeroTrustApp {
     if (!cmdRes?.ok) {
       this._pushToast(`実行不可: ${cmdRes?.error}`, true);
     } else {
-      this.state.consoleLines.push(`[成功] ${pending.commandType} 完了！`);
-      this.cache.mapSig = '';
+      this.state.consoleLines.push(`[成功] 突破に成功しました！`);
       this.cache.missionSig = '';
+      this.cache.intelSig = '';
     }
   }
 
@@ -829,107 +803,84 @@ class ZeroTrustApp {
     const view = this._currentView();
     let msg = '';
     if (key === 'LAG') {
-      this.winManager.open('win-taskmgr');
+      this._openAppWindow('win-taskmgr');
       msg = 'PCが重いときは「タスク マネージャー」を開き、赤文字の怪しいプロセスを「タスクの終了」で消してください！';
     } else if (key === 'ALERT') {
-      this.winManager.open('win-threat');
-      msg = '警告通知が来たら「Security Center」を開き、調査→防御ミニゲームで撃退できます。';
+      this._openAppWindow('win-threat');
+      msg = '警告通知が来たら「Security Center」で調査・防御を行ってください。';
     } else {
       const next = this._computeNextStepGuide(view);
-      msg = `今やるべきこと：${next.textJp}（Attack Console の入力欄にコマンドを入力して実行してください）`;
+      msg = `今やるべきこと：${next.textJp}`;
     }
     document.getElementById('assist-answer-box').textContent = msg;
   }
 
   _computeNextStepGuide(view) {
-    if (!view) return { textJp: '待機中...', cmdHint: '-', execCmd: null, openWin: null };
+    if (!view) return { textJp: '待機中...', cmdHint: '-' };
 
     if (view.self.lagActive) {
       return {
-        textJp: '【緊急】敵の偽プロセスでPCが重くなっています！タスク マネージャーで赤文字を終了してください。',
+        textJp: '【緊急】敵の偽プロセスでPCが重くなっています！デスクトップの「タスク マネージャー」を開き、赤文字の行を終了してください。',
         cmdHint: 'タスク マネージャー → 赤文字 → タスクの終了',
-        execCmd: null,
-        openWin: 'win-taskmgr',
       };
     }
 
     if (view.incidents && view.incidents.length > 0) {
       return {
-        textJp: `【警告】敵から ${view.incidents[0].type} 攻撃を受けています！Security Center で防御してください。`,
+        textJp: `【警告】敵から妨害（${view.incidents[0].type}）を受けています！「Security Center」を開いて解除してください。`,
         cmdHint: 'Security Center → 調査する → 防御実行',
-        execCmd: null,
-        openWin: 'win-threat',
       };
     }
 
+    const ti = view.targetIntel;
     if (view.self.team === TEAMS.HACKER) {
-      if (!view.hackerCurrentNodeId) {
-        const entryWithHole = view.nodes.find((n) => n.entryPoint && n.holes.length > 0);
-        if (entryWithHole) {
-          return {
-            textJp: `STEP 2: ${entryWithHole.id} に弱点を発見！初期侵入（exploit）を実行しましょう。`,
-            cmdHint: `exploit ${entryWithHole.id}`,
-            execCmd: `exploit ${entryWithHole.id}`,
-            openWin: 'win-console',
-          };
-        }
-        const web01 = view.nodes.find((n) => n.id === 'web-01');
-        if (web01 && web01.scannedByHacker && web01.holes.length === 0) {
-          return {
-            textJp: 'STEP 1: web-01 には弱点がありませんでした。もう1つの入口（mail-01）をスキャンしましょう。',
-            cmdHint: 'scan mail-01',
-            execCmd: 'scan mail-01',
-            openWin: 'win-console',
-          };
-        }
+      if (!ti.consoleOpened) {
         return {
-          textJp: 'STEP 1: Attack Console の入力欄にコマンドを打って入口サーバー（web-01）をスキャンしましょう。',
-          cmdHint: 'scan web-01',
-          execCmd: 'scan web-01',
-          openWin: 'win-console',
+          textJp: 'STEP 1: まずはデスクトップ左側の「💻 Attack Console」をクリックして起動してください。',
+          cmdHint: 'デスクトップの「Attack Console」を開く',
         };
       }
-      const fileNode = view.nodes.find((n) => n.id === 'file-01');
-      if (fileNode && fileNode.activeSessions > 0) {
-        if (!view.hackerFiles?.locatedTargetFile) {
-          return {
-            textJp: 'STEP 4: file-01 に侵入成功！機密ファイルを検索（query）しましょう。',
-            cmdHint: 'query',
-            execCmd: 'query',
-            openWin: 'win-console',
-          };
-        }
+      if (!ti.ipDiscovered) {
         return {
-          textJp: 'STEP 5: 機密ファイルを特定済み！外部へデータ持ち出し（exfil）を4回完了すれば勝利です！',
-          cmdHint: 'exfil',
-          execCmd: 'exfil',
-          openWin: 'win-console',
+          textJp: 'STEP 2: 相手のIPアドレスを見つけよう！Edge（ソースを表示）/ メール（詳細ヘッダー）/ エクスプローラー（ドキュメント）/ 通信モニター のどこかに「赤文字のIP」があります（lookup corp.local でも可）。',
+          cmdHint: '赤文字のIPを探す（または lookup corp.local）',
         };
       }
-      const cur = view.nodes.find((n) => n.id === view.hackerCurrentNodeId);
-      const nextId = cur?.neighbors?.includes('file-01') ? 'file-01' : (cur?.neighbors?.includes('pc-01') ? 'pc-01' : cur?.neighbors?.[0] || 'pc-01');
+      if (!ti.portsScanned) {
+        return {
+          textJp: `STEP 3: 見つけたIP（${ti.ip}）の空きポートを調べよう！Attack Console の下の入力欄に下のコマンドを打って Enter。`,
+          cmdHint: `scan ${ti.ip}`,
+        };
+      }
+      const nextPort = (ti.ports || []).find((p) => !p.breached);
+      if (nextPort) {
+        return {
+          textJp: `STEP 4: 開いているポート「${nextPort.port} (${nextPort.service})」を突破しよう！Attack Console に下のコマンドを打って Enter。`,
+          cmdHint: `breach ${nextPort.port}`,
+        };
+      }
+      if (!ti.downloadActive) {
+        return {
+          textJp: `STEP 5: 最深部に到達！機密ファイル「${ti.secretFileName}」の抜き取りを開始しよう！（途中で防衛側に遮断されたら再度入力）`,
+          cmdHint: `download ${ti.secretFileName}`,
+        };
+      }
       return {
-        textJp: `STEP 3: 現在 ${view.hackerCurrentNodeId} に侵入中。隣のサーバー（${nextId}）へ横展開（pivot）しましょう。`,
-        cmdHint: `pivot ${nextId}`,
-        execCmd: `pivot ${nextId}`,
-        openWin: 'win-console',
+        textJp: `STEP 6: 機密ファイル「${ti.secretFileName}」を抜き取り中（${ti.downloadProgress}%）！妨害に耐えて100%まで維持すれば勝利！`,
+        cmdHint: `転送中: ${ti.downloadProgress}% / 100%`,
       };
     }
 
-    const unpatched = view.nodes.find((n) => n.holes && n.holes.length > 0);
-    if (unpatched) {
+    // ホワイトハッカー側
+    if (ti.downloadActive) {
       return {
-        textJp: `${unpatched.id} の弱点にパッチ（patch）を当てて塞ぎましょう。`,
-        cmdHint: `patch ${unpatched.id}`,
-        execCmd: `patch ${unpatched.id}`,
-        openWin: 'win-threat',
+        textJp: `【緊急】ハッカーが機密ファイル（${ti.downloadProgress}%）を抜き取り中！「Security Center」で「ファイル転送を強制遮断」を押してください！`,
+        cmdHint: 'Security Center → ファイル転送を強制遮断',
       };
     }
     return {
-      textJp: `サーバー（${this.state.selectedNodeId}）を監査（audit）して弱点や裏口を探しましょう。`,
-      cmdHint: `audit ${this.state.selectedNodeId}`,
-      execCmd: `audit ${this.state.selectedNodeId}`,
-      openWin: 'win-threat',
+      textJp: 'デスクトップの「🛡️ Security Center」を開き、ハッカーの侵入やファイル転送を監視・阻止してください。',
+      cmdHint: 'Security Center を開いて監視',
     };
   }
 
@@ -978,11 +929,8 @@ class ZeroTrustApp {
     document.getElementById('hud-res-val').textContent = `${view.self.resource}`;
     document.getElementById('hud-res-fill').style.width = `${Math.max(0, Math.min(100, (view.self.resource / view.self.maxResource) * 100))}%`;
 
-    const defSel = document.getElementById('def-sel-node');
-    if (defSel) defSel.textContent = this.state.selectedNodeId;
-
     this._renderMissionHud(view);
-    this._renderMap(view);
+    this._renderConsoleIntel(view);
     this._renderTaskManager(view);
     this._renderThreatAnalyzer(view);
     this._renderTeamMails(view);
@@ -994,8 +942,8 @@ class ZeroTrustApp {
       const termOut = document.getElementById('console-log-output');
       if (termOut) {
         termOut.innerHTML = [
-          ...this.state.consoleLines.slice(-12).map((l) => `<div>${escapeHtml(l)}</div>`),
-          ...(view.logs || []).slice(-12).map((l) => `<div class="${l.level === 'WARN' ? 'log-warn' : l.level === 'ERROR' ? 'log-danger' : ''}">[${l.nodeId}] ${escapeHtml(l.text)}</div>`),
+          ...this.state.consoleLines.slice(-14).map((l) => `<div>${escapeHtml(l)}</div>`),
+          ...(view.logs || []).slice(-14).map((l) => `<div class="${l.level === 'WARN' ? 'log-warn' : l.level === 'ERROR' ? 'log-danger' : ''}">[${l.nodeId}] ${escapeHtml(l.text)}</div>`),
         ].join('');
         termOut.scrollTop = termOut.scrollHeight;
       }
@@ -1004,75 +952,61 @@ class ZeroTrustApp {
     this.mgRenderer.render(view.activeMinigame, view.elapsedMs);
   }
 
+  _renderConsoleIntel(view) {
+    const ti = view.targetIntel;
+    const dlBox = document.getElementById('download-tug-box');
+    if (ti.downloadProgress > 0 || ti.downloadActive) {
+      dlBox.classList.remove('hidden');
+      document.getElementById('download-file-label').textContent = ti.downloadActive
+        ? `🔐 ${ti.secretFileName} を抜き取り中...`
+        : `⏸ 転送中断中（${ti.secretFileName}）`;
+      document.getElementById('download-pct-label').textContent = `${ti.downloadProgress}%`;
+      document.getElementById('download-fill').style.width = `${ti.downloadProgress}%`;
+    } else {
+      dlBox.classList.add('hidden');
+    }
+
+    const sig = JSON.stringify(ti);
+    if (sig === this.cache.intelSig) return;
+    this.cache.intelSig = sig;
+
+    const box = document.getElementById('console-intel-box');
+    if (!ti.ipDiscovered) {
+      box.innerHTML = `<strong>ターゲット調査状況:</strong> 相手のIPはまだ不明です。<br>Edge（ソースを表示）/ メール（送信元情報）/ エクスプローラー（ドキュメント）/ 通信モニター のどこかに<span class="clue-red">赤文字のIP</span>があります。`;
+    } else if (!ti.portsScanned) {
+      box.innerHTML = `<strong>特定済みIP:</strong> <span class="clue-red">${escapeHtml(ti.ip)}</span>（${escapeHtml(ti.domain)}）<br>次に入力欄で <code>scan ${escapeHtml(ti.ip)}</code> を実行して空きポートを探してください。`;
+    } else if (!ti.breachedAllPorts) {
+      const portsHtml = ti.ports
+        .map((p) => (p.breached ? `✅ Port ${p.port}` : `<span class="clue-red">🔓 Port ${p.port} (${p.service})</span>`))
+        .join(' / ');
+      box.innerHTML = `<strong>IP:</strong> ${escapeHtml(ti.ip)} | <strong>発見ポート:</strong> ${portsHtml}<br>未突破のポート番号を <code>breach &lt;番号&gt;</code> で突破してください。`;
+    } else {
+      box.innerHTML = `<strong>最深部到達！発見ファイル:</strong> <span class="clue-red">${escapeHtml(ti.secretFileName)}</span><br><code>download ${escapeHtml(ti.secretFileName)}</code> で0%→100%の抜き取り攻防戦を開始してください！`;
+    }
+  }
+
   _renderMissionHud(view) {
     const step = this._computeNextStepGuide(view);
-    const sig = JSON.stringify(view.mission?.objectives || []) + '|' + step.cmdHint;
+    const ti = view.targetIntel;
+    const sig = `${step.cmdHint}|${ti.downloadProgress}|${ti.consoleOpened}|${ti.ipDiscovered}|${ti.portsScanned}|${ti.breachedAllPorts}`;
     if (sig === this.cache.missionSig) return;
     this.cache.missionSig = sig;
 
     document.getElementById('mission-next-text').textContent = step.textJp;
     document.getElementById('mission-next-cmd').textContent = step.cmdHint;
 
-    const objs = view.mission?.objectives || [];
-    const done = objs.filter((o) => o.completed).length;
-    document.getElementById('mission-progress-text').textContent = `進行度: ${done} / ${objs.length}`;
-    document.getElementById('mission-obj-list').innerHTML = objs
-      .map((o) => `<div class="objective-item ${o.completed ? 'done' : ''}">${o.completed ? '✅' : '⬜'} ${escapeHtml(o.labelJp)}</div>`)
+    const checks = [
+      { label: 'Attack Console を開く', done: ti.consoleOpened },
+      { label: '相手のIPアドレスを見つける', done: ti.ipDiscovered },
+      { label: '空きポートをスキャンする', done: ti.portsScanned },
+      { label: 'すべてのポートを突破する', done: ti.breachedAllPorts },
+      { label: '機密ファイルを100%抜き取る', done: ti.downloadProgress >= 100 },
+    ];
+    const doneCount = checks.filter((c) => c.done).length;
+    document.getElementById('mission-progress-text').textContent = `進行度: ${doneCount} / ${checks.length}`;
+    document.getElementById('mission-obj-list').innerHTML = checks
+      .map((c) => `<div class="objective-item ${c.done ? 'done' : ''}">${c.done ? '✅' : '⬜'} ${c.label}</div>`)
       .join('');
-  }
-
-  _renderMap(view) {
-    const sig =
-      this.state.selectedNodeId +
-      '|' +
-      (view.hackerCurrentNodeId || '') +
-      '|' +
-      (view.nodes || []).map((n) => `${n.id}:${n.isolated ? 1 : 0}:${n.activeSessions || 0}:${n.holes.length}`).join(',');
-    if (sig === this.cache.mapSig) return;
-    this.cache.mapSig = sig;
-
-    const svg = document.getElementById('network-svg');
-    const nodeMap = new Map((view.nodes || []).map((n) => [n.id, n]));
-    const drawn = new Set();
-    let edges = '';
-    for (const n of view.nodes || []) {
-      for (const nbId of n.neighbors || []) {
-        const key = [n.id, nbId].sort().join('--');
-        if (drawn.has(key)) continue;
-        drawn.add(key);
-        const nb = nodeMap.get(nbId);
-        if (nb) edges += `<line class="net-edge" x1="${n.x}" y1="${n.y}" x2="${nb.x}" y2="${nb.y}" />`;
-      }
-    }
-
-    let nodesHtml = '';
-    for (const n of view.nodes || []) {
-      const sel = n.id === this.state.selectedNodeId ? 'is-selected' : '';
-      const cur = n.id === view.hackerCurrentNodeId ? 'is-current' : '';
-      const iso = n.isolated ? 'is-isolated' : '';
-      nodesHtml += `
-        <g class="net-node ${sel} ${cur} ${iso}" data-node-id="${n.id}" transform="translate(${n.x - 58}, ${n.y - 22})">
-          <rect class="net-node-rect" width="116" height="44" />
-          <text class="net-node-label" x="6" y="16">${n.id} (${n.zone})</text>
-          <text class="net-node-sub" x="6" y="31">${n.ip} ${n.holes.length ? '弱点:' + n.holes.length : ''}</text>
-        </g>
-      `;
-    }
-    svg.innerHTML = edges + nodesHtml;
-    svg.querySelectorAll('.net-node').forEach((g) => {
-      g.addEventListener('click', () => {
-        sound.uiClick();
-        this.state.selectedNodeId = g.dataset.nodeId;
-        this.cache.mapSig = '';
-        this._renderGame();
-      });
-    });
-
-    const selNode = nodeMap.get(this.state.selectedNodeId);
-    if (selNode) {
-      document.getElementById('selected-node-text').textContent =
-        `選択中サーバー: ${selNode.id} (${selNode.ip}) ${selNode.isolated ? '[隔離中]' : selNode.activeSessions ? '[侵入済み]' : ''}`;
-    }
   }
 
   _renderTaskManager(view) {
@@ -1099,7 +1033,7 @@ class ZeroTrustApp {
       btn.addEventListener('click', () => {
         sound.uiClick();
         const res = this._sendCommand(COMMAND_TYPES.KILL_PROCESS, { pid: Number(btn.dataset.killPid) });
-        this._pushToast(res?.result?.killedRogue ? '偽プロセスを駆除し、PCの動作が回復しました！' : '通常プロセスでした。赤文字を探してください。', !res?.result?.killedRogue);
+        this._pushToast(res?.result?.killedRogue ? '偽プロセスを終了し、PCが快適に戻りました！' : '通常プロセスでした。赤文字を探してください。', !res?.result?.killedRogue);
         this._renderGame();
       });
     });
@@ -1113,7 +1047,7 @@ class ZeroTrustApp {
 
     const box = document.getElementById('threat-incidents-list');
     if (list.length === 0) {
-      box.innerHTML = '<div class="jp-guide">✅ 現在、システムへの進行中の攻撃はありません。</div>';
+      box.innerHTML = '<div class="jp-guide">✅ 現在、システムへの進行中の妨害はありません。</div>';
       return;
     }
 
@@ -1153,18 +1087,34 @@ class ZeroTrustApp {
     });
   }
 
+  // IP探しルート2: メールアプリの「送信元情報（Header）を表示」で赤文字IP表示
   _renderTeamMails(view) {
     const mails = view.teamMails || [];
-    const sig = JSON.stringify(mails);
+    const sig = JSON.stringify(mails) + '|' + (this.state.mailHeaderVisible ? 1 : 0);
     if (sig === this.cache.mailsSig) return;
     this.cache.mailsSig = sig;
 
     const listEl = document.getElementById('mail-inbox-list');
-    if (mails.length === 0) {
-      listEl.innerHTML = '<div class="jp-guide">受信メールはありません。</div>';
-      return;
-    }
-    listEl.innerHTML = mails
+    const ip = view.targetIntel?.ip || '10.0.1.10';
+
+    const corpMailHtml = `
+      <div class="mini-card" style="margin-bottom:8px; border-left:4px solid var(--win-accent);">
+        <div style="font-size:11px; color:var(--win-text-muted);">From: CORP.LOCAL お知らせ &lt;info@corp.local&gt;</div>
+        <div><strong>【自動返信】お問い合わせありがとうございます</strong></div>
+        <div class="jp-guide" style="font-size:12px;">お問い合わせを受け付けました。担当者よりご連絡いたします。</div>
+        <button type="button" class="os-btn danger-btn" id="btn-show-mail-header" style="margin-top:4px;">送信元情報 (Header) を表示</button>
+        ${
+          this.state.mailHeaderVisible
+            ? `<div style="margin-top:6px; font-family:var(--font-mono); font-size:11px; background:#fff; padding:6px; border:1px solid var(--win-border);">
+                 Received-From: mail.corp.local [<span class="clue-red">${escapeHtml(ip)}</span>]<br>
+                 X-Originating-IP: <span class="clue-red">${escapeHtml(ip)}</span>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    const teamMailsHtml = mails
       .map(
         (m) => `
         <div class="mini-card" style="margin-bottom:6px;">
@@ -1175,6 +1125,20 @@ class ZeroTrustApp {
       `
       )
       .join('');
+
+    listEl.innerHTML = corpMailHtml + teamMailsHtml;
+    const hdrBtn = listEl.querySelector('#btn-show-mail-header');
+    if (hdrBtn) {
+      hdrBtn.addEventListener('click', () => {
+        sound.uiClick();
+        this.state.mailHeaderVisible = !this.state.mailHeaderVisible;
+        this.cache.mailsSig = '';
+        if (this.state.mailHeaderVisible) {
+          this._markIpDiscovered('メールの送信元情報（Header）');
+        }
+        this._renderGame();
+      });
+    }
   }
 
   _pushToast(text, isDanger = false, targetAppId = null) {

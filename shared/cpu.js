@@ -111,6 +111,26 @@ export class CpuController {
   _actAsDefender(engine, view) {
     const cds = view.self.cooldowns || {};
 
+    // 機密ファイルの抜き取り（0%->100%）が始まっていたら、通信遮断または偽プロセス妨害で阻止！
+    if (view.targetIntel?.downloadActive) {
+      if (this.prng.chance(0.45)) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.DEFENDER_CUT_DOWNLOAD,
+          payload: {},
+        });
+        return;
+      }
+      if (!cds.SKILL_COUNTERMEASURE && view.self.resource >= 26) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.LAUNCH_CYBER_ACTION,
+          payload: { actionId: 'SKILL_COUNTERMEASURE' },
+        });
+        return;
+      }
+    }
+
     // 1. 発見済み裏口を除去
     for (const node of view.nodes) {
       if (node.footholds.length > 0 && !cds.REMOVE_FOOTHOLD) {

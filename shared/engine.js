@@ -116,7 +116,33 @@ export class GameEngine {
       [TEAMS.DEFENDER]: [],
     };
 
+    const targetIp = `10.0.${this.prng.int(1, 9)}.${this.prng.int(10, 99)}`;
+    const isPortHack = this.mode === GAME_MODES.PORT_HACK_MODE;
+    const portList = isPortHack
+      ? [
+          { port: 22, service: 'SSH', breached: false },
+          { port: 443, service: 'HTTPS', breached: false },
+          { port: 8080, service: 'CORE-API', breached: false },
+        ]
+      : [
+          { port: this.prng.pick([443, 8443, 2222]), service: 'GATEWAY', breached: false },
+        ];
+
+    this.targetIntel = {
+      domain: 'corp.local',
+      ip: targetIp,
+      ports: portList,
+      secretFileName: 'PROJECT_ZERO.enc',
+    };
+
     this.hackerState = {
+      consoleOpened: false,
+      ipDiscovered: false,
+      portsScanned: false,
+      breachedAllPorts: false,
+      downloadActive: false,
+      downloadProgress: 0, // 0 〜 100 (%)
+      downloadCutCount: 0,
       currentNodeId: null,
       locatedTargetFile: false,
       lastSearchResults: [],
@@ -162,6 +188,23 @@ export class GameEngine {
     // ノイズ自然減衰
     const decay = BALANCE.NOISE_DECAY_PER_SEC * (dtMs / 1000);
     this.noise = Math.max(0, this.noise - decay);
+
+    // 1つの機密ファイルを巡る 0% -> 100% リアルタイム転送攻防戦
+    if (this.hackerState.downloadActive && this.status === 'RUNNING') {
+      const hackerPlayer = [...this.players.values()].find((p) => p.team === TEAMS.HACKER);
+      const isLagging = hackerPlayer && hackerPlayer.rogueProcesses.length > 0;
+      const speedPerSec = isLagging ? 2.2 : 5.5; // 偽プロセスで重くなると転送速度が大幅低下
+      this.hackerState.downloadProgress = Math.min(100, this.hackerState.downloadProgress + speedPerSec * (dtMs / 1000));
+      this._addNoise(2.4 * (dtMs / 1000), 'file-01', 'Outbound secret file transfer in progress');
+
+      if (this.hackerState.downloadProgress >= 100) {
+        this.hackerState.downloadActive = false;
+        this.status = 'FINISHED';
+        this.winner = TEAMS.HACKER;
+        this.winReason = 'SECRET_FILE_STOLEN';
+        this._emitEvent('MATCH_FINISHED', { winner: this.winner, reason: this.winReason });
+      }
+    }
 
     // リソース回復 & 時限デバフ解除
     for (const p of this.players.values()) {
@@ -698,6 +741,77 @@ export class GameEngine {
     const floodPenalty = this._hasActiveIncident(TEAMS.HACKER, INCIDENT_TYPES.TRAFFIC_FLOOD) ? 1.3 : 1.0;
 
     switch (type) {
+      case COMMAND_TYPES.HACKER_OPEN_CONSOLE: {
+        this.hackerState.consoleOpened = true;
+        return { ok: true };
+      }
+
+      case COMMAND_TYPES.HACKER_DISCOVER_IP: {
+        this.hackerState.ipDiscovered = true;
+        this._appendLog('web-01', 'INFO', `TARGET IP 特定完了: ${this.targetIntel.ip} (${this.targetIntel.domain})`, TEAMS.HACKER);
+        return { ok: true, result: { ip: this.targetIntel.ip } };
+      }
+
+      case COMMAND_TYPES.HACKER_SCAN_IP: {
+        const ip = String(payload.ip || '').trim();
+        if (ip !== this.targetIntel.ip) {
+          return { ok: false, error: `IPが違います（正しいターゲットIP: ${this.hackerState.ipDiscovered ? this.targetIntel.ip : '未特定'}）` };
+        }
+        if (grade === MINIGAME_GRADES.FAIL) {
+          this._appendLog('web-01', 'WARN', `PORT_SCAN 失敗 (${ip})`, TEAMS.HACKER);
+          return { ok: true, result: { scanned: false } };
+        }
+        this.hackerState.ipDiscovered = true;
+        this.hackerState.portsScanned = true;
+        this._addNoise(10, 'web-01', `Port scan detected on ${ip}`);
+        const portsStr = this.targetIntel.ports.map((p) => `${p.port}(${p.service})`).join(', ');
+        this._appendLog('web-01', 'INFO', `開放ポート発見: ${portsStr}`, TEAMS.HACKER);
+        return { ok: true, result: { scanned: true, ports: this.targetIntel.ports } };
+      }
+
+      case COMMAND_TYPES.HACKER_BREACH_PORT: {
+        const portNum = Number(payload.port);
+        const portObj = this.targetIntel.ports.find((p) => p.port === portNum);
+        if (!portObj) {
+          return { ok: false, error: `ポート ${portNum} は開いていません` };
+        }
+        if (grade === MINIGAME_GRADES.FAIL) {
+          this._addNoise(14, 'web-01', `Failed breach attempt on port ${portNum}`);
+          this._appendLog('web-01', 'WARN', `Port ${portNum} の突破に失敗しました`, TEAMS.HACKER);
+          return { ok: true, result: { breached: false } };
+        }
+        portObj.breached = true;
+        this._addNoise(15, 'web-01', `Firewall port ${portNum} breached!`);
+        this._appendLog('web-01', 'INFO', `Port ${portNum} (${portObj.service}) を突破しました！`, TEAMS.HACKER);
+
+        if (this.targetIntel.ports.every((p) => p.breached)) {
+          this.hackerState.breachedAllPorts = true;
+          this.hackerState.currentNodeId = 'file-01';
+          this.hackerState.locatedTargetFile = true;
+          this._appendLog('file-01', 'INFO', `最深部到達！機密ファイル「${this.targetIntel.secretFileName}」を発見しました！`, TEAMS.HACKER);
+        }
+        return { ok: true, result: { breached: true, allBreached: this.hackerState.breachedAllPorts } };
+      }
+
+      case COMMAND_TYPES.HACKER_START_DOWNLOAD: {
+        if (!this.hackerState.breachedAllPorts) {
+          return { ok: false, error: 'まだすべてのポートを突破していません' };
+        }
+        this.hackerState.downloadActive = true;
+        this._addNoise(18, 'file-01', `ALERT: ${this.targetIntel.secretFileName} の抜き取り転送が開始されました！`);
+        this._appendLog('file-01', 'WARN', `${this.targetIntel.secretFileName} の抜き取り開始（0% -> 100% 攻防戦）`, 'ALL');
+        this._pushOsNotification(TEAMS.DEFENDER, {
+          id: `notif-${this.eventSeq++}`,
+          incidentId: null,
+          sourceApp: 'Security Center',
+          targetAppId: APPS.THREAT_ANALYZER,
+          title: '機密ファイル流出警報',
+          messageJp: `${this.targetIntel.secretFileName} が外部へ抜き取られています！通信を遮断してください！`,
+          timeMs: this.elapsedMs,
+        });
+        return { ok: true };
+      }
+
       case COMMAND_TYPES.HACKER_RECON: {
         if (!this._checkCooldown(player, 'RECON')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
@@ -923,6 +1037,26 @@ export class GameEngine {
     const gradeMod = BALANCE.GRADE_MODIFIERS[grade];
 
     switch (type) {
+      case COMMAND_TYPES.DEFENDER_CUT_DOWNLOAD: {
+        if (!this.hackerState.downloadActive) {
+          return { ok: false, error: '現在ファイル転送は行われていません' };
+        }
+        this.hackerState.downloadActive = false;
+        this.hackerState.downloadCutCount += 1;
+        this.hackerState.downloadProgress = Math.max(0, this.hackerState.downloadProgress - 12);
+        this._appendLog('file-01', 'WARN', 'DEFENDER が機密ファイルの抜き取り通信を強制遮断しました！', 'ALL');
+        this._pushOsNotification(TEAMS.HACKER, {
+          id: `notif-${this.eventSeq++}`,
+          incidentId: null,
+          sourceApp: 'Attack Console',
+          targetAppId: APPS.ATTACK_CONSOLE,
+          title: '通信遮断',
+          messageJp: '防衛側にファイル転送を遮断されました！再度 download を実行して再開してください。',
+          timeMs: this.elapsedMs,
+        });
+        return { ok: true };
+      }
+
       case COMMAND_TYPES.DEFENDER_AUDIT_NODE: {
         if (player.disruptedApps[APPS.VULN_SCANNER]) return { ok: false, error: 'VULN_SCANNER_DISRUPTED' };
         if (!this._checkCooldown(player, 'AUDIT_NODE')) return { ok: false, error: 'ON_COOLDOWN' };
@@ -1292,6 +1426,18 @@ export class GameEngine {
               },
             ],
           },
+      targetIntel: {
+        domain: this.targetIntel.domain,
+        ip: isHacker ? this.targetIntel.ip : this.targetIntel.ip,
+        ipDiscovered: this.hackerState.ipDiscovered,
+        portsScanned: this.hackerState.portsScanned,
+        ports: this.hackerState.portsScanned || !isHacker ? this.targetIntel.ports.map((p) => ({ ...p })) : [],
+        breachedAllPorts: this.hackerState.breachedAllPorts,
+        secretFileName: this.hackerState.breachedAllPorts || !isHacker ? this.targetIntel.secretFileName : null,
+        downloadActive: this.hackerState.downloadActive,
+        downloadProgress: Math.round(this.hackerState.downloadProgress),
+        consoleOpened: this.hackerState.consoleOpened,
+      },
       hackerCurrentNodeId: isHacker ? this.hackerState.currentNodeId : null,
       hackerFiles: isHacker
         ? {

@@ -1154,3 +1154,36 @@ body {
 .mg-hd-cell.is-frame-end {
   border-right: 3px solid #facc15;
 }
+
+/* v0.5.0: 初心者でも一目でわかる赤文字ハイライト */
+.clue-red {
+  color: #dc2626 !important;
+  font-weight: 700 !important;
+  background: rgba(220, 38, 38, 0.1);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.download-bar-box {
+  border: 2px solid #dc2626;
+  background: #fff5f5;
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.download-track {
+  width: 100%;
+  height: 14px;
+  background: #fee2e2;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.download-fill {
+  height: 100%;
+  background: #dc2626;
+  width: 0%;
+  transition: width 0.1s linear;
+}

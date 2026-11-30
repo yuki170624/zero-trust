@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZERO TRUST // Windows 11 Cyber Simulation</title>
-  <link rel="stylesheet" href="./client/styles.css?v=20261130-5" />
+  <link rel="stylesheet" href="./client/styles.css?v=20261130-6" />
 </head>
 <body class="wp-bloom">
   <!-- 1. タイトル画面 -->
   <section id="screen-title" class="screen">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>ZERO TRUST // Windows 11 Edition (v0.4.1)</span>
+        <span>ZERO TRUST // Windows 11 Edition (v0.5.0)</span>
         <div class="os-win-controls">
           <button type="button" class="os-win-btn btn-mute-toggle" style="width:auto; padding:0 10px;">SOUND: ON</button>
         </div>
@@ -58,7 +58,8 @@
 
           <label for="select-game-mode">ミッション:</label>
           <select id="select-game-mode" class="os-select">
-            <option value="MODE_A_DATA_EXFIL" selected>Mode A: 機密ファイル持ち出し（おすすめ）</option>
+            <option value="MODE_PORT_HACK" selected>Port Hack モード（3層ポート突破＆機密ファイル奪取）</option>
+            <option value="MODE_A_DATA_EXFIL">Mode A: 単一ポート侵入＆機密ファイル奪取</option>
             <option value="MODE_B_LATERAL_MOVE">Mode B: 最奥サーバーへ横展開</option>
             <option value="MODE_C_PERSISTENCE">Mode C: 裏口設置と痕跡消去</option>
           </select>
@@ -159,22 +160,22 @@
           </div>
         </div>
         <div class="os-win-body">
-          <div id="selected-node-text" class="jp-guide" style="font-size:12px; font-weight:600; margin-top:0;">サーバーをクリックして選択</div>
-          <svg id="network-svg" class="net-svg" viewBox="0 0 740 330"></svg>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-            <button type="button" class="os-btn primary" data-launch-cyber="PORT_HACK">⚡ Port Hack</button>
-            <button type="button" class="os-btn primary" data-launch-cyber="SQL_INJECTION">💉 SQL Injection</button>
-            <button type="button" class="os-btn primary" data-launch-cyber="BRUTE_FORCE">🔓 Brute Force</button>
-            <button type="button" class="os-btn" data-launch-cyber="PACKET_SNIFF">📡 Packet Sniff</button>
-            <button type="button" class="os-btn" data-stance="QUIET">慎重</button>
-            <button type="button" class="os-btn selected" data-stance="NORMAL">標準</button>
-            <button type="button" class="os-btn" data-stance="FAST">強行</button>
+          <div id="console-intel-box" class="directive-box" style="margin-bottom:8px; font-size:12px;">
+            <strong>ターゲット調査状況:</strong> まだ相手のIPアドレスが見つかっていません。<br>
+            Edge / メール / エクスプローラー / 通信モニター のどれかで<span class="clue-red">赤文字のIP</span>を探すか、下で <code>lookup corp.local</code> と打ってください。
+          </div>
+          <div id="download-tug-box" class="download-bar-box hidden">
+            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
+              <span id="download-file-label">🔐 機密ファイル抜き取り中...</span>
+              <span id="download-pct-label" class="clue-red">0%</span>
+            </div>
+            <div class="download-track"><div id="download-fill" class="download-fill"></div></div>
           </div>
           <form id="form-console-cmd" class="cmd-input-row">
-            <input type="text" id="input-console-cmd" class="os-input" autocomplete="off" spellcheck="false" placeholder="コマンド手打ちもOK（例: scan web-01 / exploit web-01 / pivot pc-01）" />
+            <input type="text" id="input-console-cmd" class="os-input" autocomplete="off" spellcheck="false" placeholder="コマンドを入力（例: scan 10.0.x.x / breach 443 / download PROJECT_ZERO.enc）" />
             <button type="submit" class="os-btn primary">実行</button>
           </form>
-          <div id="console-log-output" class="terminal-output"></div>
+          <div id="console-log-output" class="terminal-output" style="height:220px;"></div>
         </div>
       </div>
 
@@ -290,14 +291,31 @@
         </div>
         <div class="os-win-body">
           <div style="display:flex; gap:6px; margin-bottom:8px;">
-            <input type="text" id="edge-url-input" class="os-input" style="flex:1;" value="https://intranet.corp.local/portal" />
+            <input type="text" id="edge-url-input" class="os-input" style="flex:1;" value="https://www.corp.local/" />
             <button type="button" id="btn-edge-go" class="os-btn primary">移動</button>
+            <button type="button" id="btn-edge-source" class="os-btn danger-btn">ソースを表示</button>
           </div>
           <div id="edge-page-body" class="directive-box">
-            <strong>CORP.LOCAL 社内ポータル</strong>
-            <p class="jp-guide">社内サーバー構成: <code>web-01 (10.0.1.10)</code> → <code>pc-01 / pc-02</code> → <code>file-01 (機密ファイル保管庫)</code></p>
-            <p class="jp-guide">※外部からのポートハック・SQLインジェクションに注意してください。</p>
+            <strong>CORP.LOCAL 公式サイト</strong>
+            <p class="jp-guide">ようこそ CORP.LOCAL へ。次世代クラウド基盤を提供しています。</p>
+            <p class="jp-guide" style="font-size:12px; color:var(--win-text-muted);">※ヒント：右上の「ソースを表示」を押すと、開発者が消し忘れた情報が見つかるかもしれません。</p>
           </div>
+        </div>
+      </div>
+
+
+      <!-- 共通アプリ: 通信モニター（IP探しルート4） -->
+      <div class="os-window closed" data-win-id="win-netmon" data-win-title="通信モニター" style="left:230px; top:110px; width:470px; height:300px;">
+        <div class="os-win-header">
+          <span>📡 通信モニター (Network Monitor)</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">—</button>
+            <button type="button" class="os-win-btn" data-action="close">×</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <div class="jp-guide" style="font-size:12px;">流れている通信ログです。<span class="clue-red">赤文字</span>の行がターゲット企業（corp.local）の通信です。</div>
+          <div id="netmon-stream" class="terminal-output" style="height:200px;"></div>
         </div>
       </div>
 
@@ -487,6 +505,6 @@
   <!-- 右下 Windows 風通知ポップアップ -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./client/main.js?v=20261130-5"></script>
+  <script type="module" src="./client/main.js?v=20261130-6"></script>
 </body>
 </html>

@@ -54,7 +54,7 @@ class ZeroTrustApp {
       pendingAction: null,
       seenEventSeq: 0,
       seenNotifIds: new Set(),
-      consoleLines: ['Windows 11 ZERO TRUST 環境を起動しました。左上のガイドの「▶ この手順を今すぐ実行する」を押すだけで進められます！'],
+      consoleLines: ['Windows 11 ZERO TRUST 環境を起動しました。左上の MISSION OBJECTIVES を見ながら、Attack Console の入力欄にコマンドを打って進めてください。'],
       calcExpr: '',
       ws: null,
       roomCode: '',
@@ -69,6 +69,7 @@ class ZeroTrustApp {
       procsSig: '',
       mailsSig: '',
       incidentsSig: '',
+      logsSig: '',
     };
 
     this.engine = null;
@@ -348,20 +349,6 @@ class ZeroTrustApp {
       this._startDesktopLoop();
     });
 
-    // ワンクリック「今すぐこの手順を実行する」ボタン
-    document.getElementById('btn-quick-exec-next').addEventListener('click', () => {
-      sound.uiClick();
-      const view = this._currentView();
-      if (!view) return;
-      const step = this._computeNextStepGuide(view);
-      if (step.openWin) {
-        this.winManager.open(step.openWin);
-      }
-      if (step.execCmd) {
-        this.winManager.open('win-console');
-        this._handleConsoleCommand(step.execCmd);
-      }
-    });
 
     document.getElementById('form-console-cmd').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -420,7 +407,12 @@ class ZeroTrustApp {
 
     document.getElementById('btn-run-verify-scan').addEventListener('click', () => {
       sound.uiClick();
-      this._sendCommand(COMMAND_TYPES.DEFENDER_START_VERIFICATION_SCAN, {});
+      const startRes = this._sendCommand(COMMAND_TYPES.DEFENDER_START_VERIFICATION_SCAN, {});
+      if (!startRes?.ok) {
+        this._pushToast(`検証開始不可: ${startRes?.error || 'クールダウン中'}`, true);
+        return;
+      }
+      this.state.pendingAction = { isVerificationScan: true };
       this._sendCommand(COMMAND_TYPES.START_MINIGAME, { minigameType: MINIGAME_TYPES.LIGHTS_OUT });
       this._renderGame();
     });
@@ -614,14 +606,18 @@ class ZeroTrustApp {
     this._renderGame();
 
     this.loopTimer = setInterval(() => {
-      if (this.engine && this.engine.status === 'RUNNING') {
-        this.engine.step(TICK_INTERVAL_MS);
-        for (const cpu of this.cpuList) cpu.update(this.engine);
-        this._processEngineEvents();
+      try {
+        if (this.engine && this.engine.status === 'RUNNING') {
+          this.engine.step(TICK_INTERVAL_MS);
+          for (const cpu of this.cpuList) cpu.update(this.engine);
+          this._processEngineEvents();
+        }
+        this._renderGame();
+        const v = this._currentView();
+        if (v && v.status === 'FINISHED') this._finishMatch(v);
+      } catch (err) {
+        console.error('ZERO TRUST loop error:', err);
       }
-      this._renderGame();
-      const v = this._currentView();
-      if (v && v.status === 'FINISHED') this._finishMatch(v);
     }, TICK_INTERVAL_MS);
 
     const updateClock = () => {
@@ -803,9 +799,12 @@ class ZeroTrustApp {
     this.state.pendingAction = null;
     if (!pending) return;
 
-    const v = this._currentView();
-    if (v?.verificationScan?.inProgress && !pending.commandType) {
-      this._sendCommand(COMMAND_TYPES.DEFENDER_COMPLETE_VERIFICATION_SCAN, { passedTasks: grade !== MINIGAME_GRADES.FAIL });
+    if (pending.isVerificationScan) {
+      const vsRes = this._sendCommand(COMMAND_TYPES.DEFENDER_COMPLETE_VERIFICATION_SCAN, { passedTasks: grade !== MINIGAME_GRADES.FAIL });
+      if (vsRes?.result?.status === 'NOT_CLEAN') {
+        const r = vsRes.result;
+        this._pushToast(`NOT CLEAN: 残セッション=${r.sessions}, 残裏口=${r.footholds}, 未修正ホール=${r.unpatchedHoles}`, true);
+      }
       return;
     }
 
@@ -837,7 +836,7 @@ class ZeroTrustApp {
       msg = '警告通知が来たら「Security Center」を開き、調査→防御ミニゲームで撃退できます。';
     } else {
       const next = this._computeNextStepGuide(view);
-      msg = `今やるべきこと：${next.textJp}（左上の青いボタンを押すだけで実行できます）`;
+      msg = `今やるべきこと：${next.textJp}（Attack Console の入力欄にコマンドを入力して実行してください）`;
     }
     document.getElementById('assist-answer-box').textContent = msg;
   }
@@ -874,8 +873,17 @@ class ZeroTrustApp {
             openWin: 'win-console',
           };
         }
+        const web01 = view.nodes.find((n) => n.id === 'web-01');
+        if (web01 && web01.scannedByHacker && web01.holes.length === 0) {
+          return {
+            textJp: 'STEP 1: web-01 には弱点がありませんでした。もう1つの入口（mail-01）をスキャンしましょう。',
+            cmdHint: 'scan mail-01',
+            execCmd: 'scan mail-01',
+            openWin: 'win-console',
+          };
+        }
         return {
-          textJp: 'STEP 1: まず入口サーバー（web-01）をスキャンして弱点を探しましょう。',
+          textJp: 'STEP 1: Attack Console の入力欄にコマンドを打って入口サーバー（web-01）をスキャンしましょう。',
           cmdHint: 'scan web-01',
           execCmd: 'scan web-01',
           openWin: 'win-console',
@@ -979,12 +987,19 @@ class ZeroTrustApp {
     this._renderThreatAnalyzer(view);
     this._renderTeamMails(view);
 
-    const termOut = document.getElementById('console-log-output');
-    termOut.innerHTML = [
-      ...this.state.consoleLines.slice(-12).map((l) => `<div>${escapeHtml(l)}</div>`),
-      ...(view.logs || []).slice(-12).map((l) => `<div class="${l.level === 'WARN' ? 'log-warn' : l.level === 'ERROR' ? 'log-danger' : ''}">[${l.nodeId}] ${escapeHtml(l.text)}</div>`),
-    ].join('');
-    termOut.scrollTop = termOut.scrollHeight;
+    const lastLogId = view.logs && view.logs.length > 0 ? view.logs[view.logs.length - 1].id : 'none';
+    const logsSig = `${this.state.consoleLines.length}:${lastLogId}`;
+    if (logsSig !== this.cache.logsSig) {
+      this.cache.logsSig = logsSig;
+      const termOut = document.getElementById('console-log-output');
+      if (termOut) {
+        termOut.innerHTML = [
+          ...this.state.consoleLines.slice(-12).map((l) => `<div>${escapeHtml(l)}</div>`),
+          ...(view.logs || []).slice(-12).map((l) => `<div class="${l.level === 'WARN' ? 'log-warn' : l.level === 'ERROR' ? 'log-danger' : ''}">[${l.nodeId}] ${escapeHtml(l.text)}</div>`),
+        ].join('');
+        termOut.scrollTop = termOut.scrollHeight;
+      }
+    }
 
     this.mgRenderer.render(view.activeMinigame, view.elapsedMs);
   }

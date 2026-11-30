@@ -3,67 +3,93 @@ import { sound } from './audio.js';
 
 /**
  * 12種類の直感＆コマンドミニゲームUI
- * サウンドなしでも100%遊べる視覚重視・フラットPC端末風UI
+ * - 独立した requestAnimationFrame タイマーで秒数・バーが確実に滑らかに減少する
+ * - HACKING_DEVICE は3マス囲い枠＋矢印キー移動＋Enter決定＋1秒ごとの全記号右シフト（右下→左上ラップ）
  */
 export class MinigameRenderer {
   constructor(modalEl, handlers) {
     this.modalEl = modalEl;
     this.handlers = handlers; // { onSubmit(minigameId, answer), onStepAction(minigameId, payload), onCancel() }
     this.currentId = null;
+    this.currentMg = null;
     this.lastStepSig = '';
-    this.rafId = null;
+    this.timerRafId = null;
+    this.syncRafId = null;
+    this.revealTimer = null;
+    this.keydownArmTimer = null;
+    this.boundKeydown = null;
+    this.localStartTime = 0;
+    this.timedOutFired = false;
+
     this.syncPos = 0;
     this.syncDir = 1;
-    this.revealTimer = null;
+    this.hdState = null;
   }
 
   clear() {
     this.currentId = null;
+    this.currentMg = null;
     this.lastStepSig = '';
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    this.hdState = null;
+    this.timedOutFired = false;
+
+    if (this.timerRafId) {
+      cancelAnimationFrame(this.timerRafId);
+      this.timerRafId = null;
+    }
+    if (this.syncRafId) {
+      cancelAnimationFrame(this.syncRafId);
+      this.syncRafId = null;
     }
     if (this.revealTimer) {
       clearTimeout(this.revealTimer);
       this.revealTimer = null;
     }
+    if (this.keydownArmTimer) {
+      clearTimeout(this.keydownArmTimer);
+      this.keydownArmTimer = null;
+    }
+    if (this.boundKeydown) {
+      window.removeEventListener('keydown', this.boundKeydown, true);
+      this.boundKeydown = null;
+    }
+
     this.modalEl.classList.add('hidden');
     this.modalEl.innerHTML = '';
   }
 
   render(mg, elapsedMs) {
     if (!mg) {
-      this.clear();
+      if (this.currentId !== null) this.clear();
       return;
     }
 
     this.modalEl.classList.remove('hidden');
 
     if (this.currentId === mg.id) {
-      const bar = this.modalEl.querySelector('.mg-timer-fill');
-      const timeText = this.modalEl.querySelector('.mg-timer-text');
-      if (bar && timeText) {
-        const rem = Math.max(0, mg.timeLimitMs - (elapsedMs - mg.startedAtMs));
-        const pct = Math.max(0, Math.min(100, (rem / mg.timeLimitMs) * 100));
-        bar.style.width = `${pct}%`;
-        timeText.textContent = `${(rem / 1000).toFixed(1)}s`;
-      }
+      this.currentMg = mg;
       this._updateIncrementalState(mg);
       return;
     }
 
+    this.clear();
+    this.modalEl.classList.remove('hidden');
     this.currentId = mg.id;
-    this.lastStepSig = '';
-    if (this.rafId) cancelAnimationFrame(this.rafId);
-    if (this.revealTimer) clearTimeout(this.revealTimer);
+    this.currentMg = mg;
+    this.localStartTime = performance.now();
+    this.timedOutFired = false;
+
+    // 入力欄にフォーカスが残っていると Enter や矢印キーが誤爆するため外す
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
 
     const payload = mg.clientPayload || {};
     this.modalEl.innerHTML = `
       <div class="mg-dialog">
         <div class="os-win-header">
           <span>SECURITY_GIMMICK // ${mg.type}</span>
-          <button type="button" class="os-win-btn" id="mg-cancel-btn">[ABORT]</button>
+          <button type="button" class="mg-abort-btn" id="mg-cancel-btn">[ABORT]</button>
         </div>
         <div class="mg-body">
           <p class="jp-guide">${escapeHtml(payload.instructionJp || '')}</p>
@@ -83,6 +109,69 @@ export class MinigameRenderer {
 
     const stage = this.modalEl.querySelector('#mg-stage');
     this._mountStage(stage, mg);
+    this._startTimerLoop(mg);
+  }
+
+  _startTimerLoop(mg) {
+    const myId = mg.id;
+    const limitMs = mg.timeLimitMs;
+
+    const tick = (now) => {
+      if (this.currentId !== myId) return;
+      const elapsed = Math.max(0, now - this.localStartTime);
+      const rem = Math.max(0, limitMs - elapsed);
+      const pct = Math.max(0, Math.min(100, (rem / limitMs) * 100));
+
+      const bar = this.modalEl.querySelector('.mg-timer-fill');
+      const timeText = this.modalEl.querySelector('.mg-timer-text');
+      if (bar) bar.style.width = `${pct}%`;
+      if (timeText) timeText.textContent = `${(rem / 1000).toFixed(1)}s`;
+
+      // HACKING_DEVICE: 1秒ごとに全記号を右へ1マスずつシフト（右下→左上へラップ）
+      if (this.hdState) {
+        const expectedShift = Math.floor(elapsed / this.hdState.shiftIntervalMs);
+        if (expectedShift !== this.hdState.shiftCount) {
+          this.hdState.shiftCount = expectedShift;
+          this._renderHackingDeviceCells();
+        }
+      }
+
+      if (rem <= 0 && !this.timedOutFired) {
+        this.timedOutFired = true;
+        this.handlers.onSubmit(myId, '__TIMEOUT__');
+        return;
+      }
+
+      this.timerRafId = requestAnimationFrame(tick);
+    };
+
+    this.timerRafId = requestAnimationFrame(tick);
+  }
+
+  _renderHackingDeviceCells() {
+    const hd = this.hdState;
+    if (!hd) return;
+    const { cells, total, cursorIdx, shiftCount, cellEls } = hd;
+    const shiftMod = ((shiftCount % total) + total) % total;
+
+    const f0 = cursorIdx % total;
+    const f1 = (cursorIdx + 1) % total;
+    const f2 = (cursorIdx + 2) % total;
+
+    for (let pos = 0; pos < total; pos++) {
+      const el = cellEls[pos];
+      if (!el) continue;
+      // 右へ shiftMod マスずらした表示（右下は左上へ回る）
+      el.textContent = cells[(pos - shiftMod + total) % total];
+
+      const is0 = pos === f0;
+      const is1 = pos === f1;
+      const is2 = pos === f2;
+      el.classList.toggle('is-frame-cell', is0 || is1 || is2);
+      el.classList.toggle('is-frame-start', is0);
+      el.classList.toggle('is-frame-mid', is1);
+      el.classList.toggle('is-frame-end', is2);
+    }
   }
 
   _updateIncrementalState(mg) {
@@ -143,27 +232,87 @@ export class MinigameRenderer {
     const p = mg.clientPayload || {};
 
     switch (mg.type) {
-      // 1. Hacking Device (文字・記号の並び探し)
+      // 1. Hacking Device（3マス枠＋矢印キー移動＋Enter決定＋1秒ごと右シフト）
       case MINIGAME_TYPES.HACKING_DEVICE: {
+        const cols = p.cols || 8;
+        const rows = p.rows || 5;
+        const total = (p.cells || []).length || cols * rows;
         const targetHtml = (p.targetSequence || [])
           .map((tok) => `<span class="mg-hd-target-tok">${escapeHtml(tok)}</span>`)
           .join('');
         const cellsHtml = (p.cells || [])
-          .map(
-            (tok, idx) =>
-              `<button type="button" class="mg-hd-cell" data-idx="${idx}">${escapeHtml(tok)}</button>`
-          )
+          .map((tok, idx) => `<div class="mg-hd-cell" data-idx="${idx}">${escapeHtml(tok)}</div>`)
           .join('');
+
         stage.innerHTML = `
           <div class="mg-hd-banner">TARGET SEQUENCE: ${targetHtml}</div>
-          <div class="mg-hd-grid" style="grid-template-columns: repeat(${p.cols || 8}, 1fr);">${cellsHtml}</div>
+          <div class="mg-hd-grid" style="grid-template-columns: repeat(${cols}, 1fr);">${cellsHtml}</div>
+          <div class="mg-hint-box" style="margin-top:8px; text-align:center;">
+            操作: <strong>↑ ↓ ← →</strong> キーで黄色い3マス枠を移動 ／ <strong>Enter</strong> で決定（1秒ごとに右へ1マスずつ移動）
+          </div>
         `;
-        stage.querySelectorAll('.mg-hd-cell').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            sound.uiClick();
-            this.handlers.onSubmit(mg.id, Number(btn.dataset.idx));
+
+        const cellEls = [...stage.querySelectorAll('.mg-hd-cell')];
+        this.hdState = {
+          cols,
+          rows,
+          total,
+          cells: [...(p.cells || [])],
+          cursorIdx: 0,
+          shiftCount: 0,
+          shiftIntervalMs: p.shiftIntervalMs || 1000,
+          cellEls,
+        };
+        this._renderHackingDeviceCells();
+
+        // クリックで枠の先頭を合わせることも可能（Enterで決定）
+        cellEls.forEach((el, idx) => {
+          el.addEventListener('click', () => {
+            if (!this.hdState) return;
+            sound.keyClick();
+            this.hdState.cursorIdx = idx;
+            this._renderHackingDeviceCells();
           });
         });
+
+        // CLIのEnter押下直後の誤爆を防ぐため80ms後にキー操作を有効化
+        const myId = mg.id;
+        this.keydownArmTimer = setTimeout(() => {
+          if (this.currentId !== myId || !this.hdState) return;
+          this.boundKeydown = (e) => {
+            if (this.currentId !== myId || !this.hdState) return;
+            const hd = this.hdState;
+            if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              hd.cursorIdx = (hd.cursorIdx + 1) % hd.total;
+              sound.keyClick();
+              this._renderHackingDeviceCells();
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              hd.cursorIdx = (hd.cursorIdx - 1 + hd.total) % hd.total;
+              sound.keyClick();
+              this._renderHackingDeviceCells();
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              hd.cursorIdx = (hd.cursorIdx + hd.cols) % hd.total;
+              sound.keyClick();
+              this._renderHackingDeviceCells();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              hd.cursorIdx = (hd.cursorIdx - hd.cols + hd.total) % hd.total;
+              sound.keyClick();
+              this._renderHackingDeviceCells();
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              sound.uiClick();
+              this.handlers.onSubmit(myId, {
+                cursorIdx: hd.cursorIdx,
+                shiftCount: hd.shiftCount,
+              });
+            }
+          };
+          window.addEventListener('keydown', this.boundKeydown, true);
+        }, 80);
         break;
       }
 
@@ -197,7 +346,7 @@ export class MinigameRenderer {
                 <div style="font-size:12px; color:${c.shapeColor.css}; font-weight:bold;">
                   ${escapeHtml(c.shape.jp)} / ${escapeHtml(c.shape.en)}
                 </div>
-                <div style="font-size:11px; color:var(--fg-diagram);">
+                <div style="font-size:11px; color:#1a1a1a;">
                   図形色: ${escapeHtml(c.shapeColor.jp)} (${escapeHtml(c.shapeColor.en)})<br>
                   背景色: ${escapeHtml(c.bgColor.jp)} (${escapeHtml(c.bgColor.en)})
                 </div>
@@ -523,9 +672,9 @@ export class MinigameRenderer {
             this.syncDir = 1;
           }
           if (cursor) cursor.style.left = `${this.syncPos}%`;
-          this.rafId = requestAnimationFrame(loop);
+          this.syncRafId = requestAnimationFrame(loop);
         };
-        this.rafId = requestAnimationFrame(loop);
+        this.syncRafId = requestAnimationFrame(loop);
 
         stage.querySelector('#mg-sync-stop').addEventListener('click', () => {
           sound.uiClick();

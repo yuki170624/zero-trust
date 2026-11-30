@@ -235,6 +235,7 @@ export class GameEngine {
     }
 
     const bypassRateLimit =
+      type === COMMAND_TYPES.START_MINIGAME ||
       type === COMMAND_TYPES.SUBMIT_MINIGAME ||
       type === COMMAND_TYPES.MINIGAME_ACTION ||
       type === COMMAND_TYPES.CANCEL_MINIGAME ||
@@ -451,6 +452,7 @@ export class GameEngine {
     if (spec.id === 'PORT_HACK' || spec.id === 'PACKET_SNIFF') {
       const targetNode = this.nodeMap.get(payload.nodeId ?? 'web-01');
       if (targetNode) {
+        targetNode.scannedByHacker = true;
         for (const h of targetNode.holes) {
           if (!h.patched) h.discoveredByHacker = true;
         }
@@ -709,6 +711,7 @@ export class GameEngine {
           return { ok: true, result: { discoveredHoles: 0 } };
         }
 
+        node.scannedByHacker = true;
         let discovered = 0;
         for (const hole of node.holes) {
           if ((!hole.patched || hole.isDecoy) && !hole.discoveredByHacker) {
@@ -1195,6 +1198,7 @@ export class GameEngine {
         isolated: node.isolated,
         lockedDown: this.elapsedMs < node.lockedUntilMs,
         activeSessions: isHacker ? node.activeSessions : undefined,
+        scannedByHacker: isHacker ? Boolean(node.scannedByHacker) : undefined,
         holes: visibleHoles,
         footholds: visibleFootholds,
       };

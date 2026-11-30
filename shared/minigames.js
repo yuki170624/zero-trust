@@ -42,7 +42,7 @@ export function createMinigameSession(prng, playerId, type, context = {}, elapse
   const id = `mg-${prng.hex(6)}`;
 
   switch (type) {
-    // 1. NoPixel Hacking Device (文字・記号の並び探し)
+    // 1. NoPixel Hacking Device (3マス枠を矢印キーで移動・Enter決定・1秒ごとに全記号が右シフト)
     case MINIGAME_TYPES.HACKING_DEVICE: {
       const useSymbols = prng.chance(0.5);
       const charset = useSymbols ? DEVICE_GLYPHS : DEVICE_ALPHANUM;
@@ -53,23 +53,26 @@ export function createMinigameSession(prng, playerId, type, context = {}, elapse
       for (let i = 0; i < total; i++) {
         cells.push(prng.pick(charset) + prng.pick(charset));
       }
-      // 連続3セルをターゲットにする
-      const startRow = prng.int(0, rows - 1);
-      const startCol = prng.int(0, cols - 3);
-      const startIndex = startRow * cols + startCol;
-      const targetSequence = [cells[startIndex], cells[startIndex + 1], cells[startIndex + 2]];
+      const startIndex = prng.int(0, total - 1);
+      const targetSequence = [
+        cells[startIndex],
+        cells[(startIndex + 1) % total],
+        cells[(startIndex + 2) % total],
+      ];
+      const shiftIntervalMs = 1000;
 
       return {
         id,
         playerId,
         type,
         prompt: targetSequence.join(' '),
-        timeLimitMs: 16000,
+        timeLimitMs: 18000,
         startedAtMs: elapsedMs,
         clientPayload: {
-          instructionJp: '上部に表示された3つの記号の並びと「まったく同じ並び」を下の表から見つけて先頭をクリックしてください。',
+          instructionJp: '矢印キー（↑↓←→）で3マス枠を動かし、上の3つの並びと一致する位置で Enter を押してください（1秒ごとに全記号が右へ1マスずつずれます）。',
           cols,
           rows,
+          shiftIntervalMs,
           targetSequence,
           cells,
         },
@@ -77,6 +80,8 @@ export function createMinigameSession(prng, playerId, type, context = {}, elapse
           targetSequence,
           cells,
           cols,
+          total,
+          shiftIntervalMs,
         },
       };
     }
@@ -532,20 +537,33 @@ export function gradeMinigameSubmission(session, rawAnswer, elapsedMs) {
 
   switch (session.type) {
     case MINIGAME_TYPES.HACKING_DEVICE: {
-      const startIdx = Number(rawAnswer);
-      const { cells, targetSequence, cols } = session.internalState;
-      if (!Number.isInteger(startIdx) || startIdx < 0 || startIdx + 2 >= cells.length) {
+      const { cells, targetSequence, total, shiftIntervalMs } = session.internalState;
+      const isObj = rawAnswer && typeof rawAnswer === 'object';
+      const cursorIdx = Number(isObj ? rawAnswer.cursorIdx : rawAnswer);
+      if (!Number.isInteger(cursorIdx) || cursorIdx < 0 || cursorIdx >= total) {
         return MINIGAME_GRADES.FAIL;
       }
-      // 行またぎ禁止
-      if (Math.floor(startIdx / cols) !== Math.floor((startIdx + 2) / cols)) {
-        return MINIGAME_GRADES.FAIL;
+
+      const serverShift = Math.floor(Math.max(0, elapsedMs) / (shiftIntervalMs || 1000));
+      const candidateShifts = [serverShift];
+      if (isObj && Number.isInteger(Number(rawAnswer.shiftCount))) {
+        const clientShift = Number(rawAnswer.shiftCount);
+        if (Math.abs(clientShift - serverShift) <= 1 && !candidateShifts.includes(clientShift)) {
+          candidateShifts.push(clientShift);
+        }
       }
-      const match =
-        cells[startIdx] === targetSequence[0] &&
-        cells[startIdx + 1] === targetSequence[1] &&
-        cells[startIdx + 2] === targetSequence[2];
-      if (!match) return MINIGAME_GRADES.FAIL;
+
+      const matchesAtShift = (s) => {
+        const shiftMod = ((s % total) + total) % total;
+        const symAt = (pos) => cells[(pos - shiftMod + total) % total];
+        return (
+          symAt(cursorIdx) === targetSequence[0] &&
+          symAt((cursorIdx + 1) % total) === targetSequence[1] &&
+          symAt((cursorIdx + 2) % total) === targetSequence[2]
+        );
+      };
+
+      if (!candidateShifts.some(matchesAtShift)) return MINIGAME_GRADES.FAIL;
       return fastBonus ? MINIGAME_GRADES.PERFECT : MINIGAME_GRADES.GOOD;
     }
 

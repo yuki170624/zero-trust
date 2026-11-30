@@ -3,241 +3,436 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZERO TRUST // Cyber Offense & Defense Simulation</title>
-  <link rel="stylesheet" href="./client/styles.css?v=20261129-3" />
+  <title>ZERO TRUST // Virtual Windows Cyber Simulation</title>
+  <link rel="stylesheet" href="./client/styles.css?v=20261130-1" />
 </head>
 <body>
   <!-- 1. タイトル画面 -->
   <section id="screen-title" class="screen">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>ZERO_TRUST_OS // BOOT_LOADER v0.2.1</span>
-        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+        <span>ZERO_TRUST_OS // BOOT v0.3.0</span>
+        <div class="os-win-controls">
+          <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+        </div>
       </div>
       <div class="terminal-card-body">
         <h1 class="ascii-title">ZERO TRUST</h1>
         <p class="jp-guide">
-          現代の企業ネットワークを舞台に、ハッカーとホワイトハッカー（防衛側）がリアルタイムで攻防する対戦シミュレーションです。
-          キャラのレベルや課金強化は一切なく、プレイヤー自身の判断力・タイピング・パズル解析速度のみで勝敗が決まります。
+          企業ネットワークを舞台に、ブラックハッカー（攻撃側）とホワイトハッカー（防衛側）がリアルタイムで攻防するシミュレーションゲームです。
+          ITの専門知識やレベルアップは不要。画面左上のガイドと直感ギミックで誰でもハッカー／防衛官気分を味わえます。
+          ※サウンドなしでも100%遊べる視覚設計です。
         </p>
         <div class="form-grid">
           <label for="input-nickname">プレイヤー名:</label>
           <input type="text" id="input-nickname" class="os-input" value="Operator" maxlength="16" />
         </div>
-        <div style="display:flex; gap:10px; margin-top:16px;">
-          <button type="button" id="btn-to-lobby" class="os-btn primary">ENTER LOBBY (PRACTICE 1v1)</button>
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button type="button" id="btn-to-mode" class="os-btn primary">モード選択へ進む</button>
+          <button type="button" id="btn-open-skins-title" class="os-btn">スキン＆ガチャ</button>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 2. ロビー画面 -->
-  <section id="screen-lobby" class="screen hidden">
+  <!-- 2. モード選択画面 -->
+  <section id="screen-mode" class="screen hidden">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>LOBBY // PRACTICE_MODE_SETUP</span>
+        <span>MODE_SELECT // CONFIGURATION</span>
         <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
       </div>
       <div class="terminal-card-body">
-        <h2 class="ascii-title">PRACTICE 1v1 (VS COMPUTER)</h2>
-        <p class="jp-guide">
-          サーバーなしでブラウザ単体で動作するCPU対戦モードです。段階2では攻撃側（Operator）として「Mode A: Data Exfiltration（機密データ持ち出し）」をプレイできます。
-        </p>
+        <h2 class="ascii-title">対戦モード・役割設定</h2>
         <div class="form-grid">
-          <label>ゲームモード:</label>
-          <div>Mode A: Data Exfiltration（機密ファイルの特定と外部持ち出し）</div>
-
-          <label>担当ロール:</label>
-          <div>HACKER / Operator（前線攻撃担当）</div>
-
-          <label for="select-difficulty">防衛CPU難易度:</label>
-          <select id="select-difficulty" class="os-select">
-            <option value="EASY">EASY（初心者向け・対応がゆっくり）</option>
-            <option value="NORMAL" selected>NORMAL（標準的なセキュリティ監視）</option>
-            <option value="HARD">HARD（高速監査・迅速な隔離対応）</option>
+          <label for="select-play-mode">対戦方法:</label>
+          <select id="select-play-mode" class="os-select">
+            <option value="PRACTICE" selected>Practice（CPU対戦・ブラウザ単体で即プレイ）</option>
+            <option value="ONLINE">Online（WebSocketルーム作成／参加）</option>
           </select>
 
-          <label for="input-seed">ワールドSEED（任意）:</label>
-          <input type="text" id="input-seed" class="os-input" placeholder="空欄ならランダム生成" />
+          <label for="select-format">対戦人数:</label>
+          <select id="select-format" class="os-select">
+            <option value="1v1" selected>1v1（前線対決）</option>
+            <option value="2v2">2v2（前線＋サポート・メール連携）</option>
+          </select>
+
+          <label for="select-game-mode">ミッション種別:</label>
+          <select id="select-game-mode" class="os-select">
+            <option value="MODE_A_DATA_EXFIL" selected>Mode A: Data Exfiltration（機密ファイル持ち出し）</option>
+            <option value="MODE_B_LATERAL_MOVE">Mode B: Lateral Movement（最奥サーバーへ横展開）</option>
+            <option value="MODE_C_PERSISTENCE">Mode C: Persistence &amp; Cleanup（裏口維持と痕跡消去）</option>
+          </select>
+
+          <label for="select-team">陣営（BLACK / WHITE）:</label>
+          <select id="select-team" class="os-select">
+            <option value="HACKER" selected>BLACK HACKER（攻撃・侵入・妨害）</option>
+            <option value="DEFENDER">WHITE HACKER（防御・分析・隔離・検証）</option>
+          </select>
+
+          <label for="select-difficulty">CPU 難易度:</label>
+          <select id="select-difficulty" class="os-select">
+            <option value="EASY">EASY（初心者向け）</option>
+            <option value="NORMAL" selected>NORMAL（標準）</option>
+            <option value="HARD">HARD（上級）</option>
+          </select>
+
+          <label for="input-seed">SEED（任意）:</label>
+          <input type="text" id="input-seed" class="os-input" placeholder="空欄なら自動生成" />
         </div>
-        <div style="display:flex; gap:10px; margin-top:16px;">
-          <button type="button" id="btn-back-title" class="os-btn">BACK</button>
-          <button type="button" id="btn-start-briefing" class="os-btn primary">CONNECT TO BOSS</button>
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button type="button" id="btn-back-title" class="os-btn">戻る</button>
+          <button type="button" id="btn-to-room" class="os-btn primary">ルーム・接続画面へ</button>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 3. ブリーフィング画面 -->
+  <!-- 3. マッチング・ルーム接続画面 -->
+  <section id="screen-room" class="screen hidden">
+    <div class="terminal-card">
+      <div class="os-win-header">
+        <span>MATCHMAKING // ROOM_LOBBY</span>
+        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+      </div>
+      <div class="terminal-card-body">
+        <h2 class="ascii-title">ルーム接続・準備</h2>
+        <p class="jp-guide" id="room-summary-text"></p>
+        <div id="online-room-controls" class="directive-box hidden">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" id="btn-create-online-room" class="os-btn primary">6文字ルーム作成</button>
+            <input type="text" id="input-room-code" class="os-input" placeholder="6文字コード" maxlength="6" style="width:130px;" />
+            <button type="button" id="btn-join-online-room" class="os-btn">参加</button>
+          </div>
+          <p class="jp-guide" id="online-room-status"></p>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button type="button" id="btn-back-mode" class="os-btn">戻る</button>
+          <button type="button" id="btn-enter-briefing" class="os-btn primary">ブリーフィングへ（試合準備）</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. ブリーフィング画面 -->
   <section id="screen-briefing" class="screen hidden">
     <div class="terminal-card">
       <div class="os-win-header">
-        <span>SECURE_CHANNEL // BOSS_DIRECTIVE</span>
-        <button type="button" class="os-win-btn btn-mute-toggle">SOUND: ON</button>
+        <span>BOSS_BRIEFING // ENCRYPTED_CHANNEL</span>
       </div>
       <div class="terminal-card-body">
         <div class="briefing-terminal" id="briefing-term-text"></div>
         <div id="briefing-directive" class="directive-box hidden">
-          <p class="jp-guide"><strong>【BOSSからの指令】</strong></p>
-          <p class="jp-guide" id="brief-mission-text"></p>
-          <p class="jp-guide" style="color:var(--fg-warn);">制限事項: <span id="brief-restriction-text"></span></p>
-          <p class="jp-guide">ボーナス条件: <span id="brief-bonus-text"></span></p>
+          <p class="jp-guide"><strong>【BOSS指令】</strong> <span id="brief-mission-text"></span></p>
+          <p class="jp-guide" style="color:var(--fg-warn);">制限: <span id="brief-restriction-text"></span></p>
+          <p class="jp-guide">ボーナス: <span id="brief-bonus-text"></span></p>
         </div>
-        <button type="button" id="btn-launch-match" class="os-btn primary" disabled>LAUNCH CONSOLE</button>
+        <button type="button" id="btn-launch-desktop" class="os-btn primary" disabled>仮想Windowsデスクトップを起動</button>
       </div>
     </div>
   </section>
 
-  <!-- 4. メイン試合画面（PCデスクトップUI） -->
+  <!-- 5 & 6. 仮想 Windows 11 風デスクトップ（試合中ずっと維持） -->
   <section id="screen-game" class="screen hidden">
-    <header class="top-status-bar">
-      <div class="status-group">
-        <strong>ZERO TRUST // OPERATOR</strong>
-        <span>TIME: <strong id="hud-time">00:00</strong></span>
-        <span>NODE: <strong id="hud-location">EXTERNAL_RELAY</strong></span>
-      </div>
-      <div class="status-group">
-        <div class="noise-meter">
-          <span>NOISE (発覚度):</span>
-          <div class="noise-track"><div id="hud-noise-fill" class="noise-fill"></div></div>
-          <strong id="hud-noise-val">0%</strong>
-        </div>
-        <button type="button" id="btn-toggle-help" class="os-btn">操作ガイド</button>
-        <button type="button" class="os-btn btn-mute-toggle">SOUND: ON</button>
-      </div>
-    </header>
-
     <main id="desktop-workspace" class="desktop-workspace">
-      <!-- ウィンドウ1: ネットワークマップ -->
-      <div class="os-window" data-win-id="win-map" data-win-title="NETWORK_MAP" style="left:10px; top:10px; width:530px; height:390px;">
-        <div class="os-win-header">
-          <span>NETWORK_MAP // CORP.LOCAL (10.0.0.0/16)</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
-        </div>
-        <div class="os-win-body">
-          <div id="selected-node-summary" class="jp-guide" style="margin-top:0; font-size:12px;">ノードをクリックして選択してください。</div>
-          <svg id="network-svg" class="net-svg" viewBox="0 0 760 360"></svg>
-        </div>
-      </div>
+      <!-- デスクトップアイコン群 -->
+      <div class="desktop-icons" id="desktop-icons"></div>
 
-      <!-- ウィンドウ2: 現在の目的（BOSS指令） -->
-      <div class="os-window" data-win-id="win-mission" data-win-title="CURRENT_OBJECTIVES" style="left:548px; top:10px; width:390px; height:210px;">
-        <div class="os-win-header">
-          <span>CURRENT_OBJECTIVES // BOSS</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+      <!-- 左上常駐 MISSION OBJECTIVES パネル（ドラッグ移動＆折りたたみ可） -->
+      <aside id="mission-hud" class="mission-hud-panel" style="left:110px; top:10px;">
+        <div id="mission-hud-header" class="mission-hud-header">
+          <span>MISSION OBJECTIVES</span>
+          <button type="button" id="btn-collapse-mission" class="os-win-btn">[-]</button>
         </div>
-        <div class="os-win-body">
-          <div id="objectives-list"></div>
-          <div id="mission-hint-box" class="mg-hint-box" style="margin-top:8px;"></div>
-          <div id="mission-rule-box" class="jp-guide" style="font-size:12px;"></div>
-        </div>
-      </div>
-
-      <!-- ウィンドウ3: アクション制御＆日本語説明パネル -->
-      <div class="os-window" data-win-id="win-actions" data-win-title="ACTION_CONTROL" style="left:548px; top:228px; width:390px; height:365px;">
-        <div class="os-win-header">
-          <span>ACTION_CONTROL // SKILL_DESC</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
-        </div>
-        <div class="os-win-body">
-          <div class="action-buttons" id="action-buttons"></div>
-          <div class="desc-panel">
-            <strong id="action-desc-title" style="color:var(--fg-diagram);"></strong>
-            <p id="action-desc-body" class="jp-guide" style="font-size:13px;"></p>
-            <div id="action-desc-risk" style="font-size:12px; color:var(--fg-warn);"></div>
+        <div class="mission-hud-body">
+          <div id="mission-progress-text" class="mg-hint-box" style="margin-bottom:4px;">進行度: 0 / 0</div>
+          <div class="next-cmd-box">
+            <div id="mission-next-text">次に実行する作業を確認中...</div>
+            <code class="next-cmd-code" id="mission-next-cmd">-</code>
           </div>
-          <div class="stance-row">
+          <div id="mission-obj-list"></div>
+        </div>
+      </aside>
+
+      <!-- App 1: Attack Console（マップ＋コマンドターミナル＋スタンス） -->
+      <div class="os-window closed" data-win-id="win-console" data-win-title="Attack Console" style="left:465px; top:12px; width:460px; height:430px;">
+        <div class="os-win-header">
+          <span>Attack Console // Network &amp; CLI</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="maximize">[]</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <div id="selected-node-text" class="jp-guide" style="font-size:11px;">ノードをクリックして選択</div>
+          <svg id="network-svg" class="net-svg" viewBox="0 0 740 330"></svg>
+          <div style="display:flex; gap:6px; margin-top:6px;">
             <button type="button" class="os-btn" data-stance="QUIET">QUIET</button>
             <button type="button" class="os-btn selected" data-stance="NORMAL">NORMAL</button>
             <button type="button" class="os-btn" data-stance="FAST">FAST</button>
           </div>
-          <button type="button" id="btn-exec-action" class="os-btn primary" style="width:100%;">EXECUTE SELECTED ACTION</button>
+          <form id="form-console-cmd" class="cmd-input-row">
+            <input type="text" id="input-console-cmd" class="os-input" autocomplete="off" spellcheck="false" placeholder="ガイドのコマンドを入力（例: scan web-01）" />
+            <button type="submit" class="os-btn primary">RUN</button>
+          </form>
+          <div id="console-log-output" class="terminal-output"></div>
         </div>
       </div>
 
-      <!-- ウィンドウ4: ターミナルログ -->
-      <div class="os-window" data-win-id="win-terminal" data-win-title="TERMINAL_LOG" style="left:10px; top:408px; width:265px; height:185px;">
+      <!-- App 2: Malware Lab -->
+      <div class="os-window closed" data-win-id="win-malware" data-win-title="Malware Lab" style="left:220px; top:140px; width:360px; height:220px;">
         <div class="os-win-header">
-          <span>TERMINAL_LOG // STDOUT</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+          <span>Malware Lab</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
         </div>
-        <div class="os-win-body terminal-output" id="terminal-log-output"></div>
+        <div class="os-win-body" id="app-malware-body"></div>
       </div>
 
-      <!-- ウィンドウ5: ファイルエクスプローラー -->
-      <div class="os-window" data-win-id="win-files" data-win-title="FILE_EXPLORER" style="left:283px; top:408px; width:257px; height:185px;">
+      <!-- App 3: Traffic Flood -->
+      <div class="os-window closed" data-win-id="win-flood" data-win-title="Traffic Flood" style="left:250px; top:160px; width:360px; height:220px;">
         <div class="os-win-header">
-          <span>FILE_EXPLORER // FS-CORE-01</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+          <span>Traffic Flood</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body" id="app-flood-body"></div>
+      </div>
+
+      <!-- App 4: Network Jammer -->
+      <div class="os-window closed" data-win-id="win-jammer" data-win-title="Network Jammer" style="left:280px; top:180px; width:360px; height:220px;">
+        <div class="os-win-header">
+          <span>Network Jammer</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body" id="app-jammer-body"></div>
+      </div>
+
+      <!-- App 5: Access Disruptor -->
+      <div class="os-window closed" data-win-id="win-disrupt" data-win-title="Access Disruptor" style="left:310px; top:200px; width:360px; height:220px;">
+        <div class="os-win-header">
+          <span>Access Disruptor</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body" id="app-disrupt-body"></div>
+      </div>
+
+      <!-- Defender App: Vulnerability Scanner -->
+      <div class="os-window closed" data-win-id="win-vuln" data-win-title="Vuln Scanner" style="left:465px; top:12px; width:440px; height:320px;">
+        <div class="os-win-header">
+          <span>Vulnerability Scanner</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
         </div>
         <div class="os-win-body">
-          <div id="file-explorer-status" class="jp-guide" style="font-size:12px; margin-top:0;"></div>
-          <table class="file-table">
+          <p class="jp-guide">Attack Console のマップで対象ノードを選び、左下ターミナルから <code>audit [node]</code> や <code>patch [node]</code> を実行して脆弱性を塞いでください。</p>
+        </div>
+      </div>
+
+      <!-- Defender App: Threat Analyzer -->
+      <div class="os-window closed" data-win-id="win-threat" data-win-title="Threat Analyzer" style="left:475px; top:80px; width:430px; height:310px;">
+        <div class="os-win-header">
+          <span>Threat Analyzer // Incident Response</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <div id="threat-incidents-list"></div>
+        </div>
+      </div>
+
+      <!-- Defender App: Quarantine -->
+      <div class="os-window closed" data-win-id="win-quarantine" data-win-title="Quarantine" style="left:490px; top:110px; width:380px; height:230px;">
+        <div class="os-win-header">
+          <span>Quarantine // Isolation</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <p class="jp-guide">感染や不正セッションが疑われるノードを隔離・復旧できます。</p>
+        </div>
+      </div>
+
+      <!-- Defender App: Recovery Center -->
+      <div class="os-window closed" data-win-id="win-recovery" data-win-title="Recovery Center" style="left:500px; top:130px; width:410px; height:250px;">
+        <div class="os-win-header">
+          <span>Recovery Center &amp; Verification</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <p class="jp-guide">全脆弱性の修正・不正セッション0・裏口0を達成したら、最終検証（Verification Scan）を実行してください。</p>
+          <button type="button" id="btn-run-verify-scan" class="os-btn primary">Run Verification Scan</button>
+        </div>
+      </div>
+
+      <!-- Defender App: Honeypot & Trace -->
+      <div class="os-window closed" data-win-id="win-honeypot" data-win-title="Honeypot &amp; Trace" style="left:450px; top:90px; width:470px; height:320px;">
+        <div class="os-win-header">
+          <span>Honeypot &amp; Countermeasure Skills</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body" id="app-honeypot-body"></div>
+      </div>
+
+      <!-- Common App: Tech Assist（相談アプリ） -->
+      <div class="os-window closed" data-win-id="win-assist" data-win-title="Tech Assist" style="left:130px; top:250px; width:390px; height:270px;">
+        <div class="os-win-header">
+          <span>Tech Assist // トラブル相談窓口</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+            <button type="button" class="os-btn" data-symptom="LAG">PCが重い・カクつく</button>
+            <button type="button" class="os-btn" data-symptom="ALERT">警告通知が来た</button>
+            <button type="button" class="os-btn" data-symptom="APP_ERR">アプリ異常・404</button>
+            <button type="button" class="os-btn" data-symptom="NEXT">次の手順を聞く</button>
+          </div>
+          <div id="assist-answer-box" class="directive-box jp-guide">困った症状や現在の状況を選んでください。</div>
+        </div>
+      </div>
+
+      <!-- Common App: Task Manager（赤文字の偽プロセス終了） -->
+      <div class="os-window closed" data-win-id="win-taskmgr" data-win-title="Task Manager" style="left:160px; top:220px; width:430px; height:280px;">
+        <div class="os-win-header">
+          <span>Task Manager // Processes</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
+        </div>
+        <div class="os-win-body">
+          <div class="mg-hint-box">赤文字で表示される不審なプロセスがあれば「End Task」で終了してください。</div>
+          <table class="os-table">
             <thead>
-              <tr><th>FILE</th><th>SIZE</th><th>TAG</th></tr>
+              <tr><th>PID</th><th>Process</th><th>CPU</th><th>Action</th></tr>
             </thead>
-            <tbody id="file-table-body"></tbody>
+            <tbody id="taskmgr-tbody"></tbody>
           </table>
         </div>
       </div>
 
-      <!-- ウィンドウ6: 操作ガイド -->
-      <div class="os-window minimized" data-win-id="win-help" data-win-title="HOW_TO_PLAY" style="left:140px; top:60px; width:520px; height:320px;">
+      <!-- Common App: Team Mail（2v2連携＆なりすましハッキング） -->
+      <div class="os-window closed" data-win-id="win-mail" data-win-title="Team Mail" style="left:210px; top:170px; width:420px; height:320px;">
         <div class="os-win-header">
-          <span>HOW_TO_PLAY // 攻略手順ガイド</span>
-          <button type="button" class="os-win-btn" data-action="minimize">[_]</button>
+          <span>Team Mail // Comms</span>
+          <div class="os-win-controls">
+            <button type="button" class="os-win-btn" data-action="minimize">_</button>
+            <button type="button" class="os-win-btn" data-action="close">X</button>
+          </div>
         </div>
         <div class="os-win-body">
-          <p class="jp-guide"><strong>Mode A: Data Exfiltration の基本手順</strong></p>
-          <ol class="jp-guide" style="padding-left:20px;">
-            <li><strong>Port Scan:</strong> マップ左側の <code>web-01</code> または <code>mail-01</code>（ENTRY）を選択してスキャンし、セキュリティホールを発見します。</li>
-            <li><strong>Initial Access:</strong> ホールが見つかったノードで初期侵入を実行します。</li>
-            <li><strong>Lateral Move:</strong> 白い線でつながる隣接ノード（<code>pc-01</code> や <code>pc-02</code>）を経由し、<code>file-01</code>（fs-core-01）へ移動します。</li>
-            <li><strong>File Query:</strong> <code>file-01</code> 上でクエリを実行し、BOSS指令の部門・年度に合致する機密ファイルを特定します。</li>
-            <li><strong>Exfiltrate:</strong> 特定したファイルを外部へ持ち出し（4/4チャンク完了）すれば勝利です。</li>
-          </ol>
+          <form id="form-send-mail" style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
+            <input type="text" id="input-mail-subj" class="os-input" placeholder="件名（例: 現在の状況）" />
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="input-mail-body" class="os-input" style="flex:1;" placeholder="味方への連絡メッセージ..." />
+              <button type="submit" class="os-btn primary">送信</button>
+              <button type="button" id="btn-spoof-mail" class="os-btn danger-btn">偽メール送信</button>
+            </div>
+          </form>
+          <div id="mail-inbox-list"></div>
         </div>
       </div>
     </main>
 
+    <!-- Windows 11 風下部タスクバー -->
     <footer class="os-taskbar">
-      <div class="taskbar-windows" id="taskbar-windows"></div>
-      <div id="taskbar-clock">00:00:00</div>
+      <div class="taskbar-left">
+        <strong>WIN11_SIM</strong>
+        <div id="taskbar-windows" class="taskbar-windows"></div>
+      </div>
+      <div class="taskbar-right">
+        <span id="hud-lag-status">PC負荷: 正常</span>
+        <div class="meter-box">
+          <span>NOISE:</span>
+          <div class="meter-track"><div id="hud-noise-fill" class="meter-fill"></div></div>
+          <strong id="hud-noise-val">0%</strong>
+        </div>
+        <div class="meter-box">
+          <span>RES:</span>
+          <div class="meter-track"><div id="hud-res-fill" class="meter-fill"></div></div>
+          <strong id="hud-res-val">100/100</strong>
+        </div>
+        <button type="button" class="os-btn btn-mute-toggle">SOUND: ON</button>
+        <strong id="taskbar-clock">00:00:00</strong>
+      </div>
     </footer>
   </section>
 
-  <!-- 5. リザルト画面 -->
+  <!-- 7. リザルト画面 -->
   <section id="screen-result" class="screen hidden">
     <div class="terminal-card">
-      <div class="os-win-header">
-        <span>MATCH_RESULT // DEBRIEFING</span>
-      </div>
+      <div class="os-win-header"><span>MATCH_RESULT</span></div>
       <div class="terminal-card-body">
-        <h2 class="ascii-title" id="result-headline">RESULT</h2>
-        <div class="form-grid">
-          <div>クリア時間:</div><strong id="result-time">00:00</strong>
-          <div>最大発覚度 (Noise):</div><strong id="result-noise">0%</strong>
-          <div>BOSS評価ランク:</div><strong id="result-rank">A</strong>
-          <div>獲得報酬:</div><strong id="result-coins">100 COINS</strong>
-        </div>
-        <div class="directive-box">
-          <p class="jp-guide"><strong>【BOSSからの評価コメント】</strong></p>
-          <p class="jp-guide" id="result-boss-comment"></p>
-        </div>
-        <div style="display:flex; gap:10px;">
-          <button type="button" id="btn-result-lobby" class="os-btn">LOBBY</button>
-          <button type="button" id="btn-result-rematch" class="os-btn primary">PLAY AGAIN</button>
+        <h2 class="ascii-title" id="result-title">RESULT</h2>
+        <p class="jp-guide" id="result-reason"></p>
+        <p class="jp-guide" id="result-coins"></p>
+        <div style="display:flex; gap:10px; margin-top:14px;">
+          <button type="button" id="btn-result-skins" class="os-btn primary">スキン＆ガチャへ</button>
+          <button type="button" id="btn-result-mode" class="os-btn">モード選択へ戻る</button>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- スキン＆ガチャ画面 -->
+  <section id="screen-skins" class="screen hidden">
+    <div class="terminal-card">
+      <div class="os-win-header"><span>SKINS &amp; GACHA</span></div>
+      <div class="terminal-card-body">
+        <h2 class="ascii-title">デスクトップスキン＆ガチャ</h2>
+        <p class="jp-guide">所持コイン: <strong id="skins-coins-val">0</strong> COINS | ガチャ1回: 300 COINS（Common 60% / Rare 25% / Epic 12% / Legendary 3%）</p>
+        <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
+          <button type="button" id="btn-roll-gacha" class="os-btn primary">ガチャを引く (300 COINS)</button>
+          <button type="button" id="btn-close-skins" class="os-btn">タイトルへ戻る</button>
+        </div>
+        <p class="jp-guide" id="gacha-result-text"></p>
+        <div id="skins-list" class="card-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ゲーム内 5秒 Blue Screen (BSOD) 演出 -->
+  <div id="bsod-overlay" class="bsod-overlay hidden">
+    <div class="bsod-box">
+      <div class="bsod-sad">:(</div>
+      <h2 style="margin:0 0 10px 0;">ZERO_TRUST_SIMULATION_FAULT</h2>
+      <p>防御／システム処理中に重大な障害が発生しました。ゲーム内システムを安全に復旧しています...</p>
+      <p>残り時間: <strong id="bsod-countdown">5.0s</strong>（発生後も原因に応じたゲーム内被害が残ります）</p>
+    </div>
+  </div>
+
   <!-- ミニゲームモーダル -->
   <div id="mg-modal" class="mg-overlay hidden"></div>
 
-  <!-- 静かな通知ポップアップ -->
+  <!-- 右下 Windows 風通知ポップアップ -->
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./client/main.js?v=20261129-3"></script>
+  <script type="module" src="./client/main.js?v=20261130-1"></script>
 </body>
 </html>

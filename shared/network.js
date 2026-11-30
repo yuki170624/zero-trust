@@ -12,9 +12,6 @@ const FILE_DEPARTMENTS = ['hr', 'finance', 'ops', 'legal', 'eng', 'exec'];
 const FILE_PREFIXES = ['report', 'audit', 'ledger', 'memo', 'spec', 'draft', 'archive', 'plan'];
 const FILE_EXTS = ['dat', 'enc', 'csv', 'log', 'cfg', 'bin'];
 
-/**
- * seed に基づいて架空の中堅企業ネットワークを生成する。
- */
 export function generateCorporateNetwork(prng, mode) {
   const nodes = [
     {
@@ -24,15 +21,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.WEB_SERVER,
       zone: 'DMZ',
       x: 110,
-      y: 110,
+      y: 105,
       entryPoint: true,
       neighbors: ['mail-01', 'pc-01', 'pc-02'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -42,15 +40,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.MAIL_SERVER,
       zone: 'INTERNAL',
       x: 110,
-      y: 270,
+      y: 265,
       entryPoint: true,
       neighbors: ['web-01', 'pc-01', 'pc-03', 'auth-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -60,15 +59,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.EMPLOYEE_PC,
       zone: 'WORKSTATION',
       x: 290,
-      y: 90,
+      y: 85,
       entryPoint: false,
       neighbors: ['web-01', 'mail-01', 'file-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -78,15 +78,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.EMPLOYEE_PC,
       zone: 'WORKSTATION',
       x: 290,
-      y: 190,
+      y: 185,
       entryPoint: false,
       neighbors: ['web-01', 'pc-03', 'file-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -96,15 +97,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.EMPLOYEE_PC,
       zone: 'WORKSTATION',
       x: 290,
-      y: 290,
+      y: 285,
       entryPoint: false,
       neighbors: ['mail-01', 'pc-02', 'auth-01', 'backup-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -114,15 +116,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.FILE_SERVER,
       zone: 'CORE',
       x: 480,
-      y: 120,
+      y: 115,
       entryPoint: false,
       neighbors: ['pc-01', 'pc-02', 'auth-01', 'backup-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -132,15 +135,16 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.AUTH_SERVER,
       zone: 'CORE',
       x: 480,
-      y: 260,
+      y: 255,
       entryPoint: false,
       neighbors: ['mail-01', 'pc-03', 'file-01', 'backup-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
     {
@@ -150,20 +154,20 @@ export function generateCorporateNetwork(prng, mode) {
       type: NODE_TYPES.BACKUP_SERVER,
       zone: 'RESTRICTED',
       x: 650,
-      y: 190,
+      y: 185,
       entryPoint: false,
       neighbors: ['pc-03', 'file-01', 'auth-01'],
       isolated: false,
+      lockedUntilMs: 0,
+      decoyActive: false,
       compromised: false,
       activeSessions: 0,
       footholds: [],
       holes: [],
-      gimmicks: [],
       files: [],
     },
   ];
 
-  // 隠されたセキュリティホールを3〜6個生成（最低1つはエントリーポイントに配置）
   const holeCount = prng.int(BALANCE.INITIAL_HOLES_MIN, BALANCE.INITIAL_HOLES_MAX);
   const entryNodes = nodes.filter((n) => n.entryPoint);
   const firstHoleNode = prng.pick(entryNodes);
@@ -181,6 +185,7 @@ export function generateCorporateNetwork(prng, mode) {
       discoveredByHacker: false,
       discoveredByDefender: false,
       patched: false,
+      isDecoy: false,
     };
     node.holes.push(hole);
     return hole;
@@ -188,11 +193,9 @@ export function generateCorporateNetwork(prng, mode) {
 
   createHole(firstHoleNode);
   for (let i = 1; i < holeCount; i++) {
-    const targetNode = prng.pick(nodes);
-    createHole(targetNode);
+    createHole(prng.pick(nodes));
   }
 
-  // Mode A 用にファイルサーバーへ 120 件のダミーファイル＋ターゲット1件を生成
   const fileServer = nodes.find((n) => n.id === 'file-01');
   const targetDept = prng.pick(FILE_DEPARTMENTS);
   const targetYear = prng.int(2024, 2026);
@@ -201,17 +204,17 @@ export function generateCorporateNetwork(prng, mode) {
   const targetFileName = `${targetDept}_confidential_${targetYear}_${targetTag}.enc`;
 
   const generatedFiles = [];
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 60; i++) {
     const dept = prng.pick(FILE_DEPARTMENTS);
     const prefix = prng.pick(FILE_PREFIXES);
     const ext = prng.pick(FILE_EXTS);
-    const year = prng.int(2022, 2026);
+    const year = prng.int(2023, 2026);
     generatedFiles.push({
       id: `file-${i + 1}`,
       name: `${dept}_${prefix}_${year}_${String(i + 1).padStart(3, '0')}.${ext}`,
       dept,
       year,
-      sizeKb: prng.int(12, 4800),
+      sizeKb: prng.int(24, 3600),
       isTarget: false,
       isDecoy: false,
       exfiltratedChunks: 0,
@@ -224,7 +227,7 @@ export function generateCorporateNetwork(prng, mode) {
     name: targetFileName,
     dept: targetDept,
     year: targetYear,
-    sizeKb: prng.int(512, 2048),
+    sizeKb: prng.int(640, 2048),
     isTarget: true,
     isDecoy: false,
     exfiltratedChunks: 0,
@@ -233,17 +236,12 @@ export function generateCorporateNetwork(prng, mode) {
   generatedFiles.splice(prng.int(0, generatedFiles.length), 0, targetFile);
   fileServer.files = generatedFiles;
 
-  // モードごとのミッション情報を構築
   const mission = buildMissionForMode(prng, mode, {
     targetFile,
     targetNodeId: mode === GAME_MODES.LATERAL_MOVEMENT ? 'backup-01' : 'file-01',
   });
 
-  return {
-    nodes,
-    nextHoleSeq: holeSeq,
-    mission,
-  };
+  return { nodes, nextHoleSeq: holeSeq, mission };
 }
 
 function buildMissionForMode(prng, mode, context) {
@@ -252,13 +250,13 @@ function buildMissionForMode(prng, mode, context) {
       mode,
       title: 'Mode B: Lateral Movement',
       briefingJp:
-        '社員端末またはDMZから侵入し、内部ネットワークを横展開して制限区域のバックアップサーバー（vault-bak-01）の制御権を奪取せよ。',
-      restrictionJp: '無関係な端末の破壊行為は禁止。',
+        '入口サーバーから侵入し、内部ネットワークを横展開して最奥のバックアップサーバー（vault-bak-01）の制御権を奪取せよ。',
+      restrictionJp: '不要な破壊は禁止。',
       bonusJp: '発覚度60未満で完了する。',
       targetNodeId: context.targetNodeId,
       objectives: [
-        { id: 'obj-initial-access', labelJp: '企業ネットワークへの初期侵入を完了する', completed: false },
-        { id: 'obj-reach-target', labelJp: 'vault-bak-01 へ到達し制御権を確保する', completed: false },
+        { id: 'obj-initial-access', labelJp: '入口サーバーへ初期侵入する', completed: false },
+        { id: 'obj-reach-target', labelJp: 'vault-bak-01 へ到達する', completed: false },
       ],
     };
   }
@@ -268,25 +266,24 @@ function buildMissionForMode(prng, mode, context) {
       mode,
       title: 'Mode C: Persistence & Cleanup',
       briefingJp:
-        '内部サーバーに足場（Backdoor）を設置し、一定時間維持した上で痕跡ログを消去して撤収せよ。',
-      restrictionJp: '足場がすべて除去された状態での再侵入は評価を下げる。',
+        '内部サーバーに裏口（Foothold）を設置し、45秒間維持したあと痕跡ログを消去して撤収せよ。',
+      restrictionJp: '裏口をすべて除去されると再設置が必要。',
       bonusJp: '警報を2回以下に抑える。',
       targetNodeId: 'auth-01',
       requiredHoldMs: 45 * 1000,
       holdProgressMs: 0,
       objectives: [
-        { id: 'obj-plant-foothold', labelJp: '内部サーバーに足場（Backdoor）を設置する', completed: false },
-        { id: 'obj-hold-foothold', labelJp: '足場を一定時間維持する', completed: false },
-        { id: 'obj-cover-tracks', labelJp: '痕跡ログを消去して撤収準備を完了する', completed: false },
+        { id: 'obj-plant-foothold', labelJp: '内部サーバーに裏口（Foothold）を設置する', completed: false },
+        { id: 'obj-hold-foothold', labelJp: '裏口を45秒間維持する', completed: false },
+        { id: 'obj-cover-tracks', labelJp: '痕跡ログを消去して撤収する', completed: false },
       ],
     };
   }
 
-  // デフォルト: Mode A (Data Exfiltration)
   return {
     mode: GAME_MODES.DATA_EXFILTRATION,
     title: 'Mode A: Data Exfiltration',
-    briefingJp: `ファイルサーバー（fs-core-01）内から、部門「${context.targetFile.dept}」・年度「${context.targetFile.year}」の機密ファイルを特定し、外部へ持ち出せ。`,
+    briefingJp: `ファイルサーバー（file-01）から、部門「${context.targetFile.dept}」・年度「${context.targetFile.year}」の機密ファイルを特定し、外部へ持ち出せ。`,
     restrictionJp: 'ファイルを破損させるな。',
     bonusJp: '警報ゼロで完了する。',
     targetNodeId: 'file-01',
@@ -297,9 +294,9 @@ function buildMissionForMode(prng, mode, context) {
       ext: 'enc',
     },
     objectives: [
-      { id: 'obj-initial-access', labelJp: '企業ネットワークへの初期侵入を完了する', completed: false },
-      { id: 'obj-locate-file', labelJp: 'fs-core-01 で対象の機密ファイルを特定する', completed: false },
-      { id: 'obj-exfil-file', labelJp: '対象ファイルを外部へ完全に持ち出す', completed: false },
+      { id: 'obj-initial-access', labelJp: '入口サーバーへ初期侵入する', completed: false },
+      { id: 'obj-locate-file', labelJp: 'file-01 に到達し機密ファイルを特定する', completed: false },
+      { id: 'obj-exfil-file', labelJp: '機密ファイルを外部へ持ち出す（4/4）', completed: false },
     ],
   };
 }

@@ -1,7 +1,10 @@
 import {
+  APPS,
   BALANCE,
   COMMAND_TYPES,
+  CYBER_ACTIONS,
   GAME_MODES,
+  INCIDENT_TYPES,
   MATCH_FORMATS,
   MINIGAME_GRADES,
   MINIGAME_TYPES,
@@ -19,21 +22,36 @@ import {
   pickNextMinigameType,
 } from './minigames.js';
 
-const HACKER_MINIGAME_POOL = [
+const DEFAULT_MINIGAME_POOL = [
+  MINIGAME_TYPES.HACKING_DEVICE,
+  MINIGAME_TYPES.LAPTOP_HACK,
+  MINIGAME_TYPES.LIGHTS_OUT,
+  MINIGAME_TYPES.GRID_MEMORY,
+  MINIGAME_TYPES.NUMBER_SEQUENCE,
+  MINIGAME_TYPES.PATTERN_MATCH,
+  MINIGAME_TYPES.WIRE_BYPASS,
+  MINIGAME_TYPES.KEYPAD_HACK,
   MINIGAME_TYPES.COMMAND_TYPING,
-  MINIGAME_TYPES.STREAM_TYPING,
-  MINIGAME_TYPES.MEMORIZE_TYPE,
-  MINIGAME_TYPES.QUERY_CRAFTING,
-  MINIGAME_TYPES.CIPHER_DECODE,
-  MINIGAME_TYPES.LOG_SPOTTING,
-  MINIGAME_TYPES.PORT_MINE,
   MINIGAME_TYPES.SYNC_TIMING,
 ];
 
-/**
- * ZERO TRUST サーバー権威ゲームエンジン
- * DOMに依存しない純粋なES Module。サーバーとブラウザ（Practiceモード）の両方で動作する。
- */
+const NORMAL_PROCESSES = [
+  { pid: 412, name: 'wininit.exe', cpu: 1 },
+  { pid: 884, name: 'explorer.exe', cpu: 4 },
+  { pid: 1024, name: 'svchost.exe (netsvcs)', cpu: 2 },
+  { pid: 1380, name: 'dwm.exe', cpu: 3 },
+  { pid: 1740, name: 'MsMpEng.exe', cpu: 5 },
+  { pid: 2110, name: 'RuntimeBroker.exe', cpu: 1 },
+];
+
+const ROGUE_PROCESS_NAMES = [
+  'svchost_sync32.exe',
+  'winlogon_drv.exe',
+  'csrss_helper64.exe',
+  'explorer_host.exe',
+  'ntoskrnl_upd.exe',
+];
+
 export class GameEngine {
   constructor(options = {}) {
     this.seed = options.seed ?? 'zero-trust-seed-001';
@@ -43,11 +61,10 @@ export class GameEngine {
 
     this.elapsedMs = 0;
     this.tickCount = 0;
-    this.status = 'RUNNING'; // RUNNING | FINISHED
-    this.winner = null;      // TEAMS.HACKER | TEAMS.DEFENDER | null
-    this.winReason = null;   // 'OBJECTIVES_COMPLETED' | 'CLEAN_STATE_VERIFIED'
+    this.status = 'RUNNING';
+    this.winner = null;
+    this.winReason = null;
 
-    // プレイヤー登録
     this.players = new Map();
     const initialPlayers = options.players ?? [
       { id: 'p-hacker', name: 'Operator', role: ROLES.OPERATOR, isCpu: false },
@@ -63,55 +80,70 @@ export class GameEngine {
         connected: true,
         lastCommandMs: -Infinity,
         lastMinigameType: null,
-        cooldowns: {}, // actionKey -> readyAtMs
+        cooldowns: {},
+        resource: BALANCE.RESOURCE_MAX,
+        resourceCapPenalty: 0,
+        bsodUntilMs: 0,
+        bsodImmunityUntilMs: 0,
+        disruptedApps: {}, // appId -> { type: 'ANR' | '404', untilMs }
+        rogueProcesses: [], // { pid, name, cpu, incidentId }
+        supportTokens: [],
       });
     }
 
-    // ネットワーク・ミッション生成
     const net = generateCorporateNetwork(this.prng, this.mode);
     this.nodes = net.nodes;
     this.nodeMap = new Map(this.nodes.map((n) => [n.id, n]));
     this.nextHoleSeq = net.nextHoleSeq;
     this.mission = net.mission;
 
-    // 攻防状態
-    this.noise = 0; // 0〜100（発覚度メーター）
+    this.noise = 0;
     this.maxNoiseReached = 0;
     this.alertCount = 0;
-    this.alerts = []; // { id, timeMs, nodeId, message, isFalsePositive, triaged }
-    this.logs = [];   // { id, timeMs, nodeId, level, text, visibleTo }
+    this.alerts = [];
+    this.logs = [];
+    this.incidents = []; // 進行中の同時攻防インシデント
+    this.osNotifications = {
+      [TEAMS.HACKER]: [],
+      [TEAMS.DEFENDER]: [],
+    };
+    this.teamMails = {
+      [TEAMS.HACKER]: [],
+      [TEAMS.DEFENDER]: [],
+    };
     this.teamChats = {
       [TEAMS.HACKER]: [],
       [TEAMS.DEFENDER]: [],
     };
 
-    // ハッカーの現在位置・特定済み情報
     this.hackerState = {
       currentNodeId: null,
       locatedTargetFile: false,
       lastSearchResults: [],
       tracksCovered: false,
+      tracedUntilMs: 0,
     };
 
-    // 進行中のミニゲーム（playerId -> session）
-    this.activeMinigames = new Map();
+    this.defenderBuffs = {
+      exploitDetectionUntilMs: 0,
+    };
 
-    // Verification Scan 状態
+    this.activeMinigames = new Map();
     this.verificationScan = {
       inProgressBy: null,
       startedAtMs: null,
       lastResult: null,
     };
 
-    // Vulnerability Drift タイマー
     this.nextDriftIntervalMs = BALANCE.DRIFT_INITIAL_INTERVAL_MS;
     this.nextDriftAtMs = this.nextDriftIntervalMs;
 
-    // イベントキュー
     this.events = [];
     this.eventSeq = 1;
     this.logSeq = 1;
     this.alertSeq = 1;
+    this.incidentSeq = 1;
+    this.mailSeq = 1;
 
     this._emitEvent('MATCH_STARTED', {
       seed: this.seed,
@@ -120,9 +152,6 @@ export class GameEngine {
     });
   }
 
-  /**
-   * 固定ステップで時間を進める（サーバー20Hz = 50ms推奨）
-   */
   step(dtMs) {
     if (this.status !== 'RUNNING') return;
     if (typeof dtMs !== 'number' || dtMs <= 0) return;
@@ -130,14 +159,38 @@ export class GameEngine {
     this.elapsedMs += dtMs;
     this.tickCount += 1;
 
-    // ノイズの自然減衰
+    // ノイズ自然減衰
     const decay = BALANCE.NOISE_DECAY_PER_SEC * (dtMs / 1000);
     this.noise = Math.max(0, this.noise - decay);
 
-    // Mode C: 足場維持時間の進行
+    // リソース回復 & 時限デバフ解除
+    for (const p of this.players.values()) {
+      const hasMalware = this.incidents.some(
+        (inc) => inc.targetTeam === p.team && !inc.resolved && inc.type === INCIDENT_TYPES.MALWARE
+      );
+      const regenRate = hasMalware ? BALANCE.RESOURCE_REGEN_PER_SEC * 0.45 : BALANCE.RESOURCE_REGEN_PER_SEC;
+      const maxRes = Math.max(40, BALANCE.RESOURCE_MAX - p.resourceCapPenalty);
+      p.resource = Math.min(maxRes, p.resource + regenRate * (dtMs / 1000));
+
+      for (const [appId, info] of Object.entries(p.disruptedApps)) {
+        if (this.elapsedMs >= info.untilMs) {
+          delete p.disruptedApps[appId];
+        }
+      }
+    }
+
+    // 放置されたインシデントの悪化チェック（無視すると被害拡大）
+    for (const inc of this.incidents) {
+      if (inc.resolved || inc.escalated) continue;
+      if (this.elapsedMs - inc.startedAtMs >= BALANCE.INCIDENT_ESCALATION_MS) {
+        inc.escalated = true;
+        this._escalateIncident(inc);
+      }
+    }
+
+    // Mode C: 足場維持時間
     if (this.mode === GAME_MODES.PERSISTENCE_CLEANUP) {
-      const totalFootholds = this._countFootholds();
-      if (totalFootholds > 0) {
+      if (this._countFootholds() > 0) {
         this.mission.holdProgressMs = Math.min(
           this.mission.requiredHoldMs,
           this.mission.holdProgressMs + dtMs
@@ -148,12 +201,12 @@ export class GameEngine {
       }
     }
 
-    // Vulnerability Drift（新しいセキュリティホールの自然発生）
+    // Vulnerability Drift
     if (this.elapsedMs >= this.nextDriftAtMs) {
       this._triggerVulnerabilityDrift();
     }
 
-    // 期限切れのミニゲームを自動失敗処理
+    // 期限切れミニゲーム自動失敗
     for (const [playerId, mg] of this.activeMinigames.entries()) {
       const limitWithGrace = mg.startedAtMs + mg.timeLimitMs + BALANCE.MINIGAME_LATENCY_GRACE_MS;
       if (this.elapsedMs > limitWithGrace) {
@@ -163,9 +216,6 @@ export class GameEngine {
     }
   }
 
-  /**
-   * すべての操作を受け付ける唯一の入口
-   */
   dispatch(command) {
     if (this.status !== 'RUNNING') {
       return { ok: false, error: 'MATCH_NOT_RUNNING' };
@@ -180,7 +230,10 @@ export class GameEngine {
       return { ok: false, error: 'UNKNOWN_PLAYER' };
     }
 
-    // レート制限（ミニゲーム提出・途中操作・検証完了は直後のアクション実行を阻害しないよう除外）
+    if (this.elapsedMs < player.bsodUntilMs) {
+      return { ok: false, error: 'SYSTEM_BSOD_RECOVERING' };
+    }
+
     const bypassRateLimit =
       type === COMMAND_TYPES.SUBMIT_MINIGAME ||
       type === COMMAND_TYPES.MINIGAME_ACTION ||
@@ -194,7 +247,54 @@ export class GameEngine {
       player.lastCommandMs = this.elapsedMs;
     }
 
-    // チームチャット・クイックシグナル
+    // 2v2 / BOSS チームメール送信
+    if (type === COMMAND_TYPES.SEND_TEAM_MAIL) {
+      const subject = String(payload.subject ?? '作戦連絡').trim().slice(0, 60);
+      const body = String(payload.body ?? '').trim().slice(0, 240);
+      if (!body) return { ok: false, error: 'EMPTY_MAIL' };
+      const mail = {
+        id: `mail-${this.mailSeq++}`,
+        timeMs: this.elapsedMs,
+        senderName: player.name,
+        senderAddr: `${player.name.toLowerCase()}@secure.local`,
+        subject,
+        body,
+        isSpoofed: false,
+        read: false,
+      };
+      this.teamMails[player.team].push(mail);
+      this._emitEvent('TEAM_MAIL_RECEIVED', { team: player.team, mail });
+      return { ok: true, result: { mailId: mail.id } };
+    }
+
+    // 敵によるメールなりすましハッキング
+    if (type === COMMAND_TYPES.SPOOF_TEAM_MAIL) {
+      if (!this._checkCooldown(player, 'MAIL_SPOOF')) {
+        return { ok: false, error: 'ON_COOLDOWN' };
+      }
+      if (!this._consumeResource(player, 20)) {
+        return { ok: false, error: 'INSUFFICIENT_RESOURCE' };
+      }
+      this._setCooldown(player, 'MAIL_SPOOF', BALANCE.COOLDOWNS.MAIL_SPOOF);
+      const enemyTeam = player.team === TEAMS.HACKER ? TEAMS.DEFENDER : TEAMS.HACKER;
+      const enemyMate = [...this.players.values()].find((p) => p.team === enemyTeam);
+      const realName = enemyMate ? enemyMate.name : 'Partner';
+      // 見破り手がかり: アドレスの1文字違い (secure -> secrue) と微妙にズレた時刻
+      const spoofMail = {
+        id: `mail-${this.mailSeq++}`,
+        timeMs: this.elapsedMs + 43000,
+        senderName: realName,
+        senderAddr: `${realName.toLowerCase()}@secrue.local`,
+        subject: String(payload.subject ?? '【緊急】担当変更の連絡').slice(0, 60),
+        body: String(payload.body ?? '今狙っている端末は罠だった。すぐ別の端末へ切り替えて！').slice(0, 240),
+        isSpoofed: true,
+        read: false,
+      };
+      this.teamMails[enemyTeam].push(spoofMail);
+      this._emitEvent('TEAM_MAIL_RECEIVED', { team: enemyTeam, mail: spoofMail });
+      return { ok: true };
+    }
+
     if (type === COMMAND_TYPES.TEAM_CHAT) {
       const text = String(payload.text ?? '').trim().slice(0, 200);
       if (!text) return { ok: false, error: 'EMPTY_MESSAGE' };
@@ -206,7 +306,6 @@ export class GameEngine {
         text,
       };
       this.teamChats[player.team].push(msg);
-      this._emitEvent('TEAM_CHAT_SENT', { team: player.team, message: msg });
       return { ok: true };
     }
 
@@ -221,11 +320,10 @@ export class GameEngine {
         text: `[SIGNAL] ${signal}`,
       };
       this.teamChats[player.team].push(msg);
-      this._emitEvent('QUICK_SIGNAL_SENT', { team: player.team, signal, playerId });
       return { ok: true };
     }
 
-    // ミニゲーム開始・途中操作・提出・キャンセル
+    // ミニゲーム制御
     if (type === COMMAND_TYPES.START_MINIGAME) {
       return this._handleStartMinigame(player, payload);
     }
@@ -240,6 +338,23 @@ export class GameEngine {
       return { ok: true };
     }
 
+    // 同時進行の攻撃・対抗スキル・調査・防御対処
+    if (type === COMMAND_TYPES.LAUNCH_CYBER_ACTION) {
+      return this._handleLaunchCyberAction(player, payload);
+    }
+    if (type === COMMAND_TYPES.INVESTIGATE_INCIDENT) {
+      return this._handleInvestigateIncident(player, payload);
+    }
+    if (type === COMMAND_TYPES.RESOLVE_INCIDENT) {
+      return this._handleResolveIncident(player, payload);
+    }
+    if (type === COMMAND_TYPES.KILL_PROCESS) {
+      return this._handleKillProcess(player, payload);
+    }
+    if (type === COMMAND_TYPES.RECOVER_APP) {
+      return this._handleRecoverApp(player, payload);
+    }
+
     // Verification Scan 中の防衛Fighterは他行動不可
     if (
       this.verificationScan.inProgressBy === player.id &&
@@ -248,7 +363,6 @@ export class GameEngine {
       return { ok: false, error: 'VERIFICATION_SCAN_IN_PROGRESS' };
     }
 
-    // ハッカー Fighter 専用コマンド
     if (type.startsWith('HACKER_')) {
       if (player.team !== TEAMS.HACKER || !isFighterRole(player.role)) {
         return { ok: false, error: 'FORBIDDEN_ROLE' };
@@ -256,7 +370,6 @@ export class GameEngine {
       return this._dispatchHackerCommand(player, type, payload);
     }
 
-    // 防衛 Fighter 専用コマンド
     if (type.startsWith('DEFENDER_')) {
       if (player.team !== TEAMS.DEFENDER || !isFighterRole(player.role)) {
         return { ok: false, error: 'FORBIDDEN_ROLE' };
@@ -267,66 +380,338 @@ export class GameEngine {
     return { ok: false, error: 'UNKNOWN_COMMAND_TYPE' };
   }
 
+  /**
+   * 攻撃または対抗スキルの実行
+   */
+  _handleLaunchCyberAction(player, payload) {
+    const spec = CYBER_ACTIONS[payload.actionId];
+    if (!spec) return { ok: false, error: 'INVALID_CYBER_ACTION' };
+    if (spec.team !== player.team) return { ok: false, error: 'FORBIDDEN_TEAM_ACTION' };
+    if (player.disruptedApps[spec.appId]) {
+      return { ok: false, error: 'APP_DISRUPTED' };
+    }
+
+    const floodPenalty = this._hasActiveIncident(player.team, INCIDENT_TYPES.TRAFFIC_FLOOD) ? 1.35 : 1.0;
+    if (!this._checkCooldown(player, spec.id)) {
+      return { ok: false, error: 'ON_COOLDOWN' };
+    }
+    if (!this._consumeResource(player, spec.resourceCost)) {
+      return { ok: false, error: 'INSUFFICIENT_RESOURCE' };
+    }
+
+    this._setCooldown(player, spec.id, spec.cooldownMs * floodPenalty);
+
+    if (player.team === TEAMS.HACKER) {
+      this._addNoise(8 * spec.detectionRate, 'web-01', `Outbound anomaly (${spec.label})`);
+    }
+
+    // 成功率判定
+    if (!this.prng.chance(spec.successRate)) {
+      this._emitEvent('CYBER_ACTION_MISSED', { playerId: player.id, actionId: spec.id });
+      return { ok: true, result: { success: false } };
+    }
+
+    // ホワイトハッカーの防御バフ系スキル
+    if (spec.id === 'SKILL_LOCKDOWN') {
+      const node = this.nodeMap.get(payload.nodeId ?? 'file-01');
+      if (node) {
+        node.lockedUntilMs = this.elapsedMs + spec.durationMs;
+        this._appendLog(node.id, 'INFO', `LOCKDOWN active on ${node.hostname} for 25s`, TEAMS.DEFENDER);
+      }
+      return { ok: true, result: { success: true } };
+    }
+
+    if (spec.id === 'SKILL_DECOY') {
+      const node = this.nodeMap.get(payload.nodeId ?? 'pc-02');
+      if (node) {
+        node.decoyActive = true;
+        node.holes.push({
+          id: `hole-${this.nextHoleSeq++}`,
+          nodeId: node.id,
+          code: 'HONEYPOT_TRAP',
+          label: 'Exposed Service Port',
+          severity: 'HIGH',
+          port: 8443,
+          discoveredByHacker: false,
+          discoveredByDefender: true,
+          patched: true, // Clean State 判定には影響しないおとり
+          isDecoy: true,
+        });
+        this._appendLog(node.id, 'INFO', `HONEYPOT trap deployed on ${node.hostname}`, TEAMS.DEFENDER);
+      }
+      return { ok: true, result: { success: true } };
+    }
+
+    if (spec.id === 'SKILL_EXPLOIT_DETECTION') {
+      this.defenderBuffs.exploitDetectionUntilMs = this.elapsedMs + spec.durationMs;
+      return { ok: true, result: { success: true } };
+    }
+
+    // 相手陣営への同時進行インシデント発生
+    const targetTeam = player.team === TEAMS.HACKER ? TEAMS.DEFENDER : TEAMS.HACKER;
+    if (spec.id === 'SKILL_TRACE') {
+      this.hackerState.tracedUntilMs = this.elapsedMs + spec.durationMs;
+    }
+
+    const incident = this._createIncident(targetTeam, spec);
+    return { ok: true, result: { success: true, incidentId: incident.id } };
+  }
+
+  _createIncident(targetTeam, spec) {
+    const inc = {
+      id: `inc-${this.incidentSeq++}`,
+      type: spec.incidentType,
+      sourceActionId: spec.id,
+      targetTeam,
+      startedAtMs: this.elapsedMs,
+      investigated: false,
+      resolved: false,
+      escalated: false,
+      difficulty: spec.defenseDifficulty,
+      targetAppId: null,
+      clueJp: '',
+      recommendedApp: '',
+      recommendedDefenseMinigame: MINIGAME_TYPES.LOG_ANOMALY,
+    };
+
+    const targetPlayers = [...this.players.values()].filter((p) => p.team === targetTeam);
+
+    if (spec.incidentType === INCIDENT_TYPES.STEALTH_PROCESS) {
+      // 通知なし。タスクマネージャーに赤文字プロセスを注入し、操作を重くする
+      const rogueName = this.prng.pick(ROGUE_PROCESS_NAMES);
+      const pid = this.prng.int(4200, 8900);
+      for (const tp of targetPlayers) {
+        tp.rogueProcesses.push({
+          pid,
+          name: rogueName,
+          cpu: this.prng.int(64, 88),
+          incidentId: inc.id,
+        });
+      }
+      inc.clueJp = `異常な高負荷プロセス「${rogueName} (PID:${pid})」がバックグラウンドで稼働中。`;
+      inc.recommendedApp = APPS.TASK_MANAGER;
+    } else if (spec.incidentType === INCIDENT_TYPES.MALWARE) {
+      inc.clueJp = 'メモリ領域 C:\Windows\Temp\ldr.dll に不正プログラムが常駐。隔離と駆除が必要。';
+      inc.recommendedApp = targetTeam === TEAMS.DEFENDER ? APPS.QUARANTINE : APPS.FIREWALL_CENTER;
+      inc.recommendedDefenseMinigame = MINIGAME_TYPES.GRID_MEMORY;
+      this._pushOsNotification(targetTeam, {
+        id: `notif-${this.eventSeq++}`,
+        incidentId: inc.id,
+        sourceApp: 'Firewall Security Center',
+        targetAppId: APPS.FIREWALL_CENTER,
+        title: 'セキュリティ警告',
+        messageJp: '不審なプログラムを検出しました。',
+        timeMs: this.elapsedMs,
+      });
+    } else if (spec.incidentType === INCIDENT_TYPES.TRAFFIC_FLOOD) {
+      inc.clueJp = '外部IP帯域から毎秒9万件超の異常パケットが流入中。異常通信のフィルタリング遮断が必要。';
+      inc.recommendedApp = APPS.NETWORK_MONITOR;
+      inc.recommendedDefenseMinigame = MINIGAME_TYPES.TRAFFIC_FILTER;
+      this._pushOsNotification(targetTeam, {
+        id: `notif-${this.eventSeq++}`,
+        incidentId: inc.id,
+        sourceApp: 'Network Monitor',
+        targetAppId: APPS.NETWORK_MONITOR,
+        title: 'ネットワーク警告',
+        messageJp: '異常な通信量を検出しました。',
+        timeMs: this.elapsedMs,
+      });
+    } else if (spec.incidentType === INCIDENT_TYPES.APP_DISRUPT) {
+      const victimApp =
+        targetTeam === TEAMS.DEFENDER
+          ? this.prng.pick([APPS.VULN_SCANNER, APPS.QUARANTINE, APPS.THREAT_ANALYZER])
+          : APPS.ATTACK_CONSOLE;
+      const mode = this.prng.chance(0.5) ? 'ANR' : '404';
+      inc.targetAppId = victimApp;
+      for (const tp of targetPlayers) {
+        tp.disruptedApps[victimApp] = {
+          type: mode,
+          untilMs: this.elapsedMs + spec.durationMs,
+          incidentId: inc.id,
+        };
+      }
+      inc.clueJp = `アプリ「${victimApp}」の応答モジュールが破損（${mode}状態）。診断と復旧操作が必要。`;
+      inc.recommendedApp = targetTeam === TEAMS.DEFENDER ? APPS.RECOVERY_CENTER : victimApp;
+      inc.recommendedDefenseMinigame = MINIGAME_TYPES.WIRE_BYPASS;
+      this._pushOsNotification(targetTeam, {
+        id: `notif-${this.eventSeq++}`,
+        incidentId: inc.id,
+        sourceApp: victimApp,
+        targetAppId: victimApp,
+        title: 'アプリケーション異常',
+        messageJp: 'アプリケーションの動作に異常が発生しました。',
+        timeMs: this.elapsedMs,
+      });
+    } else if (spec.incidentType === INCIDENT_TYPES.UNAUTHORIZED_ACCESS) {
+      inc.clueJp = '未承認の外部セッションが監査ポートへ接続中。アクセス履歴から接続元を特定し遮断が必要。';
+      inc.recommendedApp = APPS.SECURITY_CENTER;
+      inc.recommendedDefenseMinigame = MINIGAME_TYPES.LOG_ANOMALY;
+      this._pushOsNotification(targetTeam, {
+        id: `notif-${this.eventSeq++}`,
+        incidentId: inc.id,
+        sourceApp: 'Security Center',
+        targetAppId: APPS.SECURITY_CENTER,
+        title: 'アクセス警告',
+        messageJp: '未確認の接続元を検出しました。',
+        timeMs: this.elapsedMs,
+      });
+    }
+
+    this.incidents.push(inc);
+    this._emitEvent('INCIDENT_CREATED', { incidentId: inc.id, targetTeam, type: inc.type });
+    return inc;
+  }
+
+  _handleInvestigateIncident(player, payload) {
+    const inc = this.incidents.find(
+      (i) => i.id === payload.incidentId && i.targetTeam === player.team && !i.resolved
+    );
+    if (!inc) return { ok: false, error: 'INCIDENT_NOT_FOUND' };
+    inc.investigated = true;
+    this._emitEvent('INCIDENT_INVESTIGATED', { incidentId: inc.id, playerId: player.id });
+    return { ok: true, result: { clueJp: inc.clueJp, recommendedApp: inc.recommendedApp } };
+  }
+
+  _handleResolveIncident(player, payload) {
+    const inc = this.incidents.find(
+      (i) => i.id === payload.incidentId && i.targetTeam === player.team && !i.resolved
+    );
+    if (!inc) return { ok: false, error: 'INCIDENT_NOT_FOUND' };
+
+    const grade = payload.grade ?? MINIGAME_GRADES.GOOD;
+    if (grade === MINIGAME_GRADES.FAIL) {
+      this._triggerBsodIfAllowed(player, inc);
+      return { ok: true, result: { resolved: false, bsodTriggered: this.elapsedMs < player.bsodUntilMs } };
+    }
+
+    inc.resolved = true;
+    if (inc.targetAppId) {
+      for (const tp of this.players.values()) {
+        if (tp.team === player.team) {
+          delete tp.disruptedApps[inc.targetAppId];
+        }
+      }
+    }
+    this._emitEvent('INCIDENT_RESOLVED', { incidentId: inc.id, playerId: player.id });
+    return { ok: true, result: { resolved: true } };
+  }
+
+  _handleKillProcess(player, payload) {
+    const pid = Number(payload.pid);
+    const idx = player.rogueProcesses.findIndex((rp) => rp.pid === pid);
+    if (idx !== -1) {
+      const [removed] = player.rogueProcesses.splice(idx, 1);
+      const inc = this.incidents.find((i) => i.id === removed.incidentId);
+      if (inc) inc.resolved = true;
+      this._emitEvent('ROGUE_PROCESS_KILLED', { playerId: player.id, pid });
+      return { ok: true, result: { killedRogue: true } };
+    }
+
+    // 正常プロセスを誤って終了した場合の軽いペナルティ
+    player.resource = Math.max(0, player.resource - 15);
+    return { ok: true, result: { killedRogue: false, falseKill: true } };
+  }
+
+  _handleRecoverApp(player, payload) {
+    const appId = payload.appId;
+    const info = player.disruptedApps[appId];
+    if (!info) return { ok: true, result: { recovered: true } };
+    delete player.disruptedApps[appId];
+    if (info.incidentId) {
+      const inc = this.incidents.find((i) => i.id === info.incidentId);
+      if (inc) inc.resolved = true;
+    }
+    return { ok: true, result: { recovered: true } };
+  }
+
+  _escalateIncident(inc) {
+    const targetPlayers = [...this.players.values()].filter((p) => p.team === inc.targetTeam);
+    for (const tp of targetPlayers) {
+      if (inc.type === INCIDENT_TYPES.MALWARE) {
+        this._triggerBsodIfAllowed(tp, inc);
+        tp.resourceCapPenalty = Math.min(30, tp.resourceCapPenalty + 15);
+      } else if (inc.type === INCIDENT_TYPES.TRAFFIC_FLOOD) {
+        tp.resource = Math.max(0, tp.resource - 25);
+      } else if (inc.type === INCIDENT_TYPES.UNAUTHORIZED_ACCESS && inc.targetTeam === TEAMS.HACKER) {
+        this._addNoise(18, 'web-01', 'Trace lock confirmed external intrusion');
+      }
+    }
+    this._emitEvent('INCIDENT_ESCALATED', { incidentId: inc.id, type: inc.type });
+  }
+
+  _triggerBsodIfAllowed(player, inc) {
+    if (this.elapsedMs < player.bsodImmunityUntilMs) {
+      // 保護クールダウン中はBSOD連発を防ぎ、警告と軽いリソース減少のみ
+      player.resource = Math.max(0, player.resource - 15);
+      return;
+    }
+    player.bsodUntilMs = this.elapsedMs + BALANCE.BSOD_DURATION_MS;
+    player.bsodImmunityUntilMs = player.bsodUntilMs + BALANCE.BSOD_IMMUNITY_MS;
+    // BSOD終了後も発生原因に応じた被害を残す
+    player.resourceCapPenalty = Math.min(30, player.resourceCapPenalty + 10);
+    this._emitEvent('PLAYER_BSOD_TRIGGERED', {
+      playerId: player.id,
+      reason: inc?.type ?? 'CRITICAL_SYSTEM_FAULT',
+      durationMs: BALANCE.BSOD_DURATION_MS,
+    });
+  }
+
   _dispatchHackerCommand(player, type, payload) {
+    if (player.disruptedApps[APPS.ATTACK_CONSOLE]) {
+      return { ok: false, error: 'ATTACK_CONSOLE_DISRUPTED' };
+    }
+
     const stance = BALANCE.STANCE_MODIFIERS[payload.stance] ? payload.stance : 'NORMAL';
     const grade = BALANCE.GRADE_MODIFIERS[payload.grade] ? payload.grade : MINIGAME_GRADES.GOOD;
     const stanceMod = BALANCE.STANCE_MODIFIERS[stance];
     const gradeMod = BALANCE.GRADE_MODIFIERS[grade];
+    const floodPenalty = this._hasActiveIncident(TEAMS.HACKER, INCIDENT_TYPES.TRAFFIC_FLOOD) ? 1.3 : 1.0;
 
     switch (type) {
       case COMMAND_TYPES.HACKER_RECON: {
-        if (!this._checkCooldown(player, 'RECON')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'RECON')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
-        this._setCooldown(player, 'RECON', BALANCE.COOLDOWNS.RECON * gradeMod.cooldownMultiplier);
+        this._setCooldown(player, 'RECON', BALANCE.COOLDOWNS.RECON * gradeMod.cooldownMultiplier * floodPenalty);
         this._addNoise(6 * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, node.id, 'Port scan signature detected');
 
         if (grade === MINIGAME_GRADES.FAIL) {
           this._appendLog(node.id, 'WARN', `SCAN_FAILED on ${node.hostname}`, TEAMS.HACKER);
-          this._emitEvent('HACKER_RECON_FAILED', { nodeId: node.id });
           return { ok: true, result: { discoveredHoles: 0 } };
         }
 
         let discovered = 0;
         for (const hole of node.holes) {
-          if (!hole.patched && !hole.discoveredByHacker) {
+          if ((!hole.patched || hole.isDecoy) && !hole.discoveredByHacker) {
             hole.discoveredByHacker = true;
             discovered++;
           }
         }
-        const totalDiscovered = node.holes.filter((h) => !h.patched && h.discoveredByHacker).length;
-        this._appendLog(
-          node.id,
-          'INFO',
-          `PORT_SCAN ${node.hostname}: ${totalDiscovered} open vulnerability found`,
-          TEAMS.HACKER
-        );
-        this._emitEvent('HACKER_RECON_COMPLETED', { nodeId: node.id, discoveredHoles: discovered });
+        const total = node.holes.filter((h) => (!h.patched || h.isDecoy) && h.discoveredByHacker).length;
+        this._appendLog(node.id, 'INFO', `PORT_SCAN ${node.hostname}: ${total} open port(s) found`, TEAMS.HACKER);
         return { ok: true, result: { discoveredHoles: discovered } };
       }
 
       case COMMAND_TYPES.HACKER_INITIAL_ACCESS: {
-        if (!this._checkCooldown(player, 'EXPLOIT')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'EXPLOIT')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
-        if (!node || !node.entryPoint) {
-          return { ok: false, error: 'INVALID_ENTRY_NODE' };
-        }
-        if (node.isolated) {
-          return { ok: false, error: 'NODE_ISOLATED' };
-        }
-        const usableHole = node.holes.find((h) => !h.patched && h.discoveredByHacker);
-        if (!usableHole) {
-          return { ok: false, error: 'NO_DISCOVERED_HOLE' };
+        if (!node || !node.entryPoint) return { ok: false, error: 'INVALID_ENTRY_NODE' };
+        if (node.isolated) return { ok: false, error: 'NODE_ISOLATED' };
+        if (this.elapsedMs < node.lockedUntilMs) return { ok: false, error: 'NODE_LOCKED_DOWN' };
+
+        const usableHole = node.holes.find((h) => (!h.patched || h.isDecoy) && h.discoveredByHacker);
+        if (!usableHole) return { ok: false, error: 'NO_DISCOVERED_HOLE' };
+
+        this._setCooldown(player, 'EXPLOIT', BALANCE.COOLDOWNS.EXPLOIT * gradeMod.cooldownMultiplier * floodPenalty);
+
+        if (usableHole.isDecoy) {
+          this._addNoise(32, node.id, `HONEYPOT_TRIGGERED on ${node.hostname}!`);
+          this._appendLog(node.id, 'ERROR', `TRAP_ALERT: ${node.hostname} was a Honeypot decoy!`, TEAMS.HACKER);
+          return { ok: true, result: { entered: false, decoyTriggered: true } };
         }
 
-        this._setCooldown(player, 'EXPLOIT', BALANCE.COOLDOWNS.EXPLOIT * gradeMod.cooldownMultiplier);
         this._addNoise(14 * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, node.id, `Anomalous session opened on ${node.hostname}`);
-
         if (grade === MINIGAME_GRADES.FAIL) {
           this._appendLog(node.id, 'WARN', `ACCESS_DENIED on ${node.hostname}`, TEAMS.HACKER);
           return { ok: true, result: { entered: false } };
@@ -337,28 +722,20 @@ export class GameEngine {
         this.hackerState.currentNodeId = node.id;
         this._completeObjective('obj-initial-access');
         this._appendLog(node.id, 'INFO', `ACCESS_GRANTED on ${node.hostname} (${node.ip})`, TEAMS.HACKER);
-        this._emitEvent('HACKER_INITIAL_ACCESS', { nodeId: node.id, holeId: usableHole.id });
         this._checkHackerVictory();
         return { ok: true, result: { entered: true, nodeId: node.id } };
       }
 
       case COMMAND_TYPES.HACKER_LATERAL_MOVE: {
-        if (!this._checkCooldown(player, 'LATERAL_MOVE')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'LATERAL_MOVE')) return { ok: false, error: 'ON_COOLDOWN' };
         const fromNode = this.nodeMap.get(this.hackerState.currentNodeId);
         const toNode = this.nodeMap.get(payload.targetNodeId);
-        if (!fromNode || fromNode.activeSessions <= 0) {
-          return { ok: false, error: 'NO_ACTIVE_SESSION' };
-        }
-        if (!toNode || !fromNode.neighbors.includes(toNode.id)) {
-          return { ok: false, error: 'NODE_NOT_ADJACENT' };
-        }
-        if (toNode.isolated) {
-          return { ok: false, error: 'NODE_ISOLATED' };
-        }
+        if (!fromNode || fromNode.activeSessions <= 0) return { ok: false, error: 'NO_ACTIVE_SESSION' };
+        if (!toNode || !fromNode.neighbors.includes(toNode.id)) return { ok: false, error: 'NODE_NOT_ADJACENT' };
+        if (toNode.isolated) return { ok: false, error: 'NODE_ISOLATED' };
+        if (this.elapsedMs < toNode.lockedUntilMs) return { ok: false, error: 'NODE_LOCKED_DOWN' };
 
-        this._setCooldown(player, 'LATERAL_MOVE', BALANCE.COOLDOWNS.LATERAL_MOVE * gradeMod.cooldownMultiplier);
+        this._setCooldown(player, 'LATERAL_MOVE', BALANCE.COOLDOWNS.LATERAL_MOVE * gradeMod.cooldownMultiplier * floodPenalty);
         this._addNoise(12 * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, toNode.id, `Lateral auth attempt from ${fromNode.ip}`);
 
         if (grade === MINIGAME_GRADES.FAIL) {
@@ -374,26 +751,19 @@ export class GameEngine {
         if (this.mode === GAME_MODES.LATERAL_MOVEMENT && toNode.id === this.mission.targetNodeId) {
           this._completeObjective('obj-reach-target');
         }
-        this._emitEvent('HACKER_LATERAL_MOVED', { fromNodeId: fromNode.id, toNodeId: toNode.id });
         this._checkHackerVictory();
         return { ok: true, result: { moved: true, nodeId: toNode.id } };
       }
 
       case COMMAND_TYPES.HACKER_PLANT_FOOTHOLD: {
-        if (!this._checkCooldown(player, 'PLANT_FOOTHOLD')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'PLANT_FOOTHOLD')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId ?? this.hackerState.currentNodeId);
-        if (!node || node.activeSessions <= 0) {
-          return { ok: false, error: 'NO_ACTIVE_SESSION_ON_NODE' };
-        }
+        if (!node || node.activeSessions <= 0) return { ok: false, error: 'NO_ACTIVE_SESSION_ON_NODE' };
 
         this._setCooldown(player, 'PLANT_FOOTHOLD', BALANCE.COOLDOWNS.PLANT_FOOTHOLD * gradeMod.cooldownMultiplier);
         this._addNoise(10 * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, node.id, `Persistence service registered on ${node.hostname}`);
 
-        if (grade === MINIGAME_GRADES.FAIL) {
-          return { ok: true, result: { planted: false } };
-        }
+        if (grade === MINIGAME_GRADES.FAIL) return { ok: true, result: { planted: false } };
 
         const foothold = {
           id: `fh-${this.prng.hex(6)}`,
@@ -407,22 +777,15 @@ export class GameEngine {
         if (this.mode === GAME_MODES.PERSISTENCE_CLEANUP) {
           this._completeObjective('obj-plant-foothold');
         }
-        this._emitEvent('HACKER_FOOTHOLD_PLANTED', { nodeId: node.id, footholdId: foothold.id });
         this._checkHackerVictory();
         return { ok: true, result: { planted: true, footholdId: foothold.id } };
       }
 
       case COMMAND_TYPES.HACKER_FILE_SEARCH: {
-        if (this.mode !== GAME_MODES.DATA_EXFILTRATION) {
-          return { ok: false, error: 'INVALID_MODE_FOR_ACTION' };
-        }
-        if (!this._checkCooldown(player, 'FILE_SEARCH')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (this.mode !== GAME_MODES.DATA_EXFILTRATION) return { ok: false, error: 'INVALID_MODE_FOR_ACTION' };
+        if (!this._checkCooldown(player, 'FILE_SEARCH')) return { ok: false, error: 'ON_COOLDOWN' };
         const fileNode = this.nodeMap.get('file-01');
-        if (!fileNode || fileNode.activeSessions <= 0) {
-          return { ok: false, error: 'NO_SESSION_ON_FILE_SERVER' };
-        }
+        if (!fileNode || fileNode.activeSessions <= 0) return { ok: false, error: 'NO_SESSION_ON_FILE_SERVER' };
 
         this._setCooldown(player, 'FILE_SEARCH', BALANCE.COOLDOWNS.FILE_SEARCH * gradeMod.cooldownMultiplier);
         const queryDept = payload.dept ?? this.mission.targetFileHint?.dept ?? null;
@@ -433,8 +796,7 @@ export class GameEngine {
           return true;
         });
 
-        const baseNoise = matches.length > 20 ? 12 : 5;
-        this._addNoise(baseNoise * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, fileNode.id, 'Bulk file directory query');
+        this._addNoise(5 * stanceMod.noiseMultiplier * gradeMod.noiseMultiplier, fileNode.id, 'File server directory query');
 
         const foundTarget = matches.some((f) => f.isTarget);
         if (foundTarget && grade !== MINIGAME_GRADES.FAIL) {
@@ -442,7 +804,7 @@ export class GameEngine {
           this._completeObjective('obj-locate-file');
         }
 
-        const simplified = matches.slice(0, 15).map((f) => ({
+        const simplified = matches.slice(0, 12).map((f) => ({
           id: f.id,
           name: f.name,
           sizeKb: f.sizeKb,
@@ -458,40 +820,24 @@ export class GameEngine {
           `FS_QUERY: ${matches.length} files matched${foundTarget ? ' [TARGET_LOCATED]' : ''}`,
           TEAMS.HACKER
         );
-        this._emitEvent('HACKER_FILE_SEARCHED', { matchCount: matches.length, foundTarget });
         this._checkHackerVictory();
-        return {
-          ok: true,
-          result: {
-            matchCount: matches.length,
-            files: simplified,
-            foundTarget,
-          },
-        };
+        return { ok: true, result: { matchCount: matches.length, files: simplified, foundTarget } };
       }
 
       case COMMAND_TYPES.HACKER_EXFILTRATE: {
-        if (this.mode !== GAME_MODES.DATA_EXFILTRATION) {
-          return { ok: false, error: 'INVALID_MODE_FOR_ACTION' };
-        }
-        if (!this._checkCooldown(player, 'EXFIL_CHUNK')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (this.mode !== GAME_MODES.DATA_EXFILTRATION) return { ok: false, error: 'INVALID_MODE_FOR_ACTION' };
+        if (!this._checkCooldown(player, 'EXFIL_CHUNK')) return { ok: false, error: 'ON_COOLDOWN' };
         const fileNode = this.nodeMap.get('file-01');
-        if (!fileNode || fileNode.activeSessions <= 0) {
-          return { ok: false, error: 'NO_SESSION_ON_FILE_SERVER' };
-        }
-        if (!this.hackerState.locatedTargetFile) {
-          return { ok: false, error: 'TARGET_FILE_NOT_LOCATED' };
-        }
+        if (!fileNode || fileNode.activeSessions <= 0) return { ok: false, error: 'NO_SESSION_ON_FILE_SERVER' };
+        if (!this.hackerState.locatedTargetFile) return { ok: false, error: 'TARGET_FILE_NOT_LOCATED' };
 
         const targetFile = fileNode.files.find((f) => f.id === this.mission.targetFileId);
         if (!targetFile) return { ok: false, error: 'TARGET_FILE_MISSING' };
 
-        this._setCooldown(player, 'EXFIL_CHUNK', BALANCE.COOLDOWNS.EXFIL_CHUNK * gradeMod.cooldownMultiplier);
+        this._setCooldown(player, 'EXFIL_CHUNK', BALANCE.COOLDOWNS.EXFIL_CHUNK * gradeMod.cooldownMultiplier * floodPenalty);
 
         const chunks = stance === 'FAST' ? 2 : 1;
-        const baseNoise = stance === 'FAST' ? 24 : 9;
+        const baseNoise = stance === 'FAST' ? 22 : 9;
         this._addNoise(baseNoise * gradeMod.noiseMultiplier, fileNode.id, 'Outbound encrypted transfer spike');
 
         if (grade === MINIGAME_GRADES.FAIL) {
@@ -501,9 +847,7 @@ export class GameEngine {
 
         targetFile.exfiltratedChunks = Math.min(targetFile.totalChunks, targetFile.exfiltratedChunks + chunks);
         for (const item of this.hackerState.lastSearchResults) {
-          if (item.id === targetFile.id) {
-            item.exfiltratedChunks = targetFile.exfiltratedChunks;
-          }
+          if (item.id === targetFile.id) item.exfiltratedChunks = targetFile.exfiltratedChunks;
         }
 
         this._appendLog(
@@ -516,35 +860,24 @@ export class GameEngine {
         if (targetFile.exfiltratedChunks >= targetFile.totalChunks) {
           this._completeObjective('obj-exfil-file');
         }
-
-        this._emitEvent('HACKER_EXFIL_PROGRESS', {
-          exfiltratedChunks: targetFile.exfiltratedChunks,
-          totalChunks: targetFile.totalChunks,
-        });
         this._checkHackerVictory();
         return {
           ok: true,
-          result: {
-            exfiltratedChunks: targetFile.exfiltratedChunks,
-            totalChunks: targetFile.totalChunks,
-          },
+          result: { exfiltratedChunks: targetFile.exfiltratedChunks, totalChunks: targetFile.totalChunks },
         };
       }
 
       case COMMAND_TYPES.HACKER_COVER_TRACKS: {
-        if (!this._checkCooldown(player, 'COVER_TRACKS')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'COVER_TRACKS')) return { ok: false, error: 'ON_COOLDOWN' };
         this._setCooldown(player, 'COVER_TRACKS', BALANCE.COOLDOWNS.COVER_TRACKS * gradeMod.cooldownMultiplier);
         if (grade !== MINIGAME_GRADES.FAIL) {
-          this.noise = Math.max(0, this.noise - 18 * gradeMod.progressMultiplier);
+          this.noise = Math.max(0, this.noise - 20 * gradeMod.progressMultiplier);
           this.hackerState.tracksCovered = true;
           this._appendLog('web-01', 'INFO', 'LOG_SCRUBBER: Audit trails sanitized', TEAMS.HACKER);
           if (this.mode === GAME_MODES.PERSISTENCE_CLEANUP) {
             this._completeObjective('obj-cover-tracks');
           }
         }
-        this._emitEvent('HACKER_TRACKS_COVERED', { noise: this.noise });
         this._checkHackerVictory();
         return { ok: true, result: { noise: this.noise } };
       }
@@ -560,16 +893,13 @@ export class GameEngine {
 
     switch (type) {
       case COMMAND_TYPES.DEFENDER_AUDIT_NODE: {
-        if (!this._checkCooldown(player, 'AUDIT_NODE')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (player.disruptedApps[APPS.VULN_SCANNER]) return { ok: false, error: 'VULN_SCANNER_DISRUPTED' };
+        if (!this._checkCooldown(player, 'AUDIT_NODE')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
         this._setCooldown(player, 'AUDIT_NODE', BALANCE.COOLDOWNS.AUDIT_NODE * gradeMod.cooldownMultiplier);
-        if (grade === MINIGAME_GRADES.FAIL) {
-          return { ok: true, result: { discoveredHoles: 0, discoveredFootholds: 0 } };
-        }
+        if (grade === MINIGAME_GRADES.FAIL) return { ok: true, result: { discoveredHoles: 0, discoveredFootholds: 0 } };
 
         let discoveredHoles = 0;
         for (const hole of node.holes) {
@@ -585,18 +915,18 @@ export class GameEngine {
             discoveredFootholds++;
           }
         }
-        this._emitEvent('DEFENDER_NODE_AUDITED', {
-          nodeId: node.id,
-          discoveredHoles,
-          discoveredFootholds,
-        });
+        this._appendLog(
+          node.id,
+          'INFO',
+          `AUDIT ${node.hostname}: holes=${discoveredHoles}, backdoors=${discoveredFootholds}`,
+          TEAMS.DEFENDER
+        );
         return { ok: true, result: { discoveredHoles, discoveredFootholds } };
       }
 
       case COMMAND_TYPES.DEFENDER_PATCH_HOLE: {
-        if (!this._checkCooldown(player, 'PATCH_HOLE')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (player.disruptedApps[APPS.VULN_SCANNER]) return { ok: false, error: 'VULN_SCANNER_DISRUPTED' };
+        if (!this._checkCooldown(player, 'PATCH_HOLE')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
@@ -604,20 +934,16 @@ export class GameEngine {
         if (!hole) return { ok: false, error: 'HOLE_NOT_FOUND_OR_UNDISCOVERED' };
 
         this._setCooldown(player, 'PATCH_HOLE', BALANCE.COOLDOWNS.PATCH_HOLE * gradeMod.cooldownMultiplier);
-        if (grade === MINIGAME_GRADES.FAIL) {
-          return { ok: true, result: { patched: false } };
-        }
+        if (grade === MINIGAME_GRADES.FAIL) return { ok: true, result: { patched: false } };
 
         hole.patched = true;
         this._appendLog(node.id, 'INFO', `Security patch applied for ${hole.code} (${hole.id})`, 'ALL');
-        this._emitEvent('DEFENDER_HOLE_PATCHED', { nodeId: node.id, holeId: hole.id });
         return { ok: true, result: { patched: true, holeId: hole.id } };
       }
 
       case COMMAND_TYPES.DEFENDER_ISOLATE_NODE: {
-        if (!this._checkCooldown(player, 'ISOLATE_NODE')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (player.disruptedApps[APPS.QUARANTINE]) return { ok: false, error: 'QUARANTINE_DISRUPTED' };
+        if (!this._checkCooldown(player, 'ISOLATE_NODE')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
@@ -631,13 +957,11 @@ export class GameEngine {
         if (!isActuallyThreatened) {
           this._setCooldown(player, 'ISOLATE_NODE', BALANCE.COOLDOWNS.ISOLATE_FALSE_POSITIVE_PENALTY);
           this._appendLog(node.id, 'WARN', `FALSE_POSITIVE_ISOLATION on ${node.hostname}`, TEAMS.HACKER);
-          this._emitEvent('DEFENDER_FALSE_POSITIVE_ISOLATION', { nodeId: node.id });
           return { ok: true, result: { isolated: true, falsePositive: true } };
         }
 
         this._setCooldown(player, 'ISOLATE_NODE', BALANCE.COOLDOWNS.ISOLATE_NODE);
         this._appendLog(node.id, 'WARN', `NET_ISOLATION: ${node.hostname} quarantined`, 'ALL');
-        this._emitEvent('DEFENDER_NODE_ISOLATED', { nodeId: node.id, falsePositive: false });
         return { ok: true, result: { isolated: true, falsePositive: false } };
       }
 
@@ -646,14 +970,11 @@ export class GameEngine {
         if (!node) return { ok: false, error: 'INVALID_NODE' };
         node.isolated = false;
         this._appendLog(node.id, 'INFO', `NET_RESTORE: ${node.hostname} reconnected`, 'ALL');
-        this._emitEvent('DEFENDER_NODE_RESTORED', { nodeId: node.id });
         return { ok: true, result: { isolated: false } };
       }
 
       case COMMAND_TYPES.DEFENDER_TERMINATE_SESSION: {
-        if (!this._checkCooldown(player, 'TERMINATE_SESSION')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'TERMINATE_SESSION')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
@@ -666,14 +987,11 @@ export class GameEngine {
         if (dropped > 0) {
           this._appendLog(node.id, 'WARN', `SESSION_KILLED on ${node.hostname}`, 'ALL');
         }
-        this._emitEvent('DEFENDER_SESSIONS_TERMINATED', { nodeId: node.id, dropped });
         return { ok: true, result: { dropped } };
       }
 
       case COMMAND_TYPES.DEFENDER_REMOVE_FOOTHOLD: {
-        if (!this._checkCooldown(player, 'REMOVE_FOOTHOLD')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
+        if (!this._checkCooldown(player, 'REMOVE_FOOTHOLD')) return { ok: false, error: 'ON_COOLDOWN' };
         const node = this.nodeMap.get(payload.nodeId);
         if (!node) return { ok: false, error: 'INVALID_NODE' };
 
@@ -681,26 +999,18 @@ export class GameEngine {
         if (idx === -1) return { ok: false, error: 'FOOTHOLD_NOT_FOUND_OR_UNDISCOVERED' };
 
         this._setCooldown(player, 'REMOVE_FOOTHOLD', BALANCE.COOLDOWNS.REMOVE_FOOTHOLD * gradeMod.cooldownMultiplier);
-        if (grade === MINIGAME_GRADES.FAIL) {
-          return { ok: true, result: { removed: false } };
-        }
+        if (grade === MINIGAME_GRADES.FAIL) return { ok: true, result: { removed: false } };
 
         const [removed] = node.footholds.splice(idx, 1);
         this._appendLog(node.id, 'WARN', `BACKDOOR_PURGED on ${node.hostname}`, 'ALL');
-        this._emitEvent('DEFENDER_FOOTHOLD_REMOVED', { nodeId: node.id, footholdId: removed.id });
         return { ok: true, result: { removed: true, footholdId: removed.id } };
       }
 
       case COMMAND_TYPES.DEFENDER_START_VERIFICATION_SCAN: {
-        if (!this._checkCooldown(player, 'VERIFICATION_SCAN')) {
-          return { ok: false, error: 'ON_COOLDOWN' };
-        }
-        if (this.verificationScan.inProgressBy) {
-          return { ok: false, error: 'ALREADY_IN_PROGRESS' };
-        }
+        if (!this._checkCooldown(player, 'VERIFICATION_SCAN')) return { ok: false, error: 'ON_COOLDOWN' };
+        if (this.verificationScan.inProgressBy) return { ok: false, error: 'ALREADY_IN_PROGRESS' };
         this.verificationScan.inProgressBy = player.id;
         this.verificationScan.startedAtMs = this.elapsedMs;
-        this._emitEvent('VERIFICATION_SCAN_STARTED', { playerId: player.id });
         return { ok: true };
       }
 
@@ -719,10 +1029,7 @@ export class GameEngine {
           this.status = 'FINISHED';
           this.winner = TEAMS.DEFENDER;
           this.winReason = 'CLEAN_STATE_VERIFIED';
-          this._emitEvent('MATCH_FINISHED', {
-            winner: this.winner,
-            reason: this.winReason,
-          });
+          this._emitEvent('MATCH_FINISHED', { winner: this.winner, reason: this.winReason });
           return { ok: true, result: { status: 'CLEAN', winner: this.winner } };
         }
 
@@ -734,7 +1041,6 @@ export class GameEngine {
           footholds: cleanStatus.footholds,
           unpatchedHoles: cleanStatus.unpatchedHoles,
         };
-        this._emitEvent('VERIFICATION_SCAN_FAILED', this.verificationScan.lastResult);
         return { ok: true, result: this.verificationScan.lastResult };
       }
 
@@ -743,14 +1049,11 @@ export class GameEngine {
     }
   }
 
-  /**
-   * サーバー権威ミニゲーム開始
-   */
   _handleStartMinigame(player, payload) {
     const requestedType = payload.minigameType;
     const type = requestedType
       ? requestedType
-      : pickNextMinigameType(this.prng, HACKER_MINIGAME_POOL, player.lastMinigameType);
+      : pickNextMinigameType(this.prng, DEFAULT_MINIGAME_POOL, player.lastMinigameType);
 
     player.lastMinigameType = type;
 
@@ -766,7 +1069,6 @@ export class GameEngine {
     }
 
     this.activeMinigames.set(player.id, session);
-    this._emitEvent('MINIGAME_STARTED', { playerId: player.id, minigameId: session.id, type });
     return {
       ok: true,
       result: {
@@ -779,9 +1081,6 @@ export class GameEngine {
     };
   }
 
-  /**
-   * 進行中のミニゲーム操作（PORT_MINEのセル開放など）
-   */
   _handleMinigameAction(player, payload) {
     const session = this.activeMinigames.get(player.id);
     if (!session || session.id !== payload.minigameId) {
@@ -794,21 +1093,12 @@ export class GameEngine {
       this.activeMinigames.delete(player.id);
       const elapsed = this.elapsedMs - session.startedAtMs;
       const grade = res.autoGrade ?? MINIGAME_GRADES.GOOD;
-      this._emitEvent('MINIGAME_GRADED', {
-        playerId: player.id,
-        minigameId: session.id,
-        grade,
-        elapsedMs: elapsed,
-      });
       return { ok: true, result: { completed: true, grade, elapsedMs: elapsed, clientPayload: session.clientPayload } };
     }
 
     return { ok: true, result: { completed: false, clientPayload: session.clientPayload } };
   }
 
-  /**
-   * サーバー権威ミニゲーム採点
-   */
   _handleSubmitMinigame(player, payload) {
     const session = this.activeMinigames.get(player.id);
     if (!session || session.id !== payload.minigameId) {
@@ -818,13 +1108,6 @@ export class GameEngine {
 
     const elapsed = this.elapsedMs - session.startedAtMs;
     const grade = gradeMinigameSubmission(session, payload.answer, elapsed);
-
-    this._emitEvent('MINIGAME_GRADED', {
-      playerId: player.id,
-      minigameId: session.id,
-      grade,
-      elapsedMs: elapsed,
-    });
     return { ok: true, result: { grade, elapsedMs: elapsed } };
   }
 
@@ -849,9 +1132,6 @@ export class GameEngine {
     };
   }
 
-  /**
-   * Fog of War を適用したプレイヤー視点のビューを返す
-   */
   getViewFor(playerId) {
     const player = this.players.get(playerId);
     if (!player) return null;
@@ -861,7 +1141,7 @@ export class GameEngine {
 
     const visibleNodes = this.nodes.map((node) => {
       const visibleHoles = node.holes
-        .filter((h) => !h.patched && (isHacker ? h.discoveredByHacker : h.discoveredByDefender))
+        .filter((h) => (!h.patched || (isHacker && h.isDecoy)) && (isHacker ? h.discoveredByHacker : h.discoveredByDefender))
         .map((h) => ({
           id: h.id,
           code: h.code,
@@ -872,10 +1152,7 @@ export class GameEngine {
 
       const visibleFootholds = node.footholds
         .filter((f) => isHacker || f.discoveredByDefender)
-        .map((f) => ({
-          id: f.id,
-          name: f.name,
-        }));
+        .map((f) => ({ id: f.id, name: f.name }));
 
       return {
         id: node.id,
@@ -888,6 +1165,7 @@ export class GameEngine {
         entryPoint: node.entryPoint,
         neighbors: [...node.neighbors],
         isolated: node.isolated,
+        lockedDown: this.elapsedMs < node.lockedUntilMs,
         activeSessions: isHacker ? node.activeSessions : undefined,
         holes: visibleHoles,
         footholds: visibleFootholds,
@@ -903,6 +1181,31 @@ export class GameEngine {
     const fileNode = this.nodeMap.get('file-01');
     const targetFile = fileNode?.files.find((f) => f.id === this.mission.targetFileId);
 
+    const teamIncidents = this.incidents
+      .filter((i) => i.targetTeam === player.team && !i.resolved)
+      .map((i) => ({
+        id: i.id,
+        type: i.type,
+        startedAtMs: i.startedAtMs,
+        investigated: i.investigated,
+        escalated: i.escalated,
+        targetAppId: i.targetAppId,
+        clueJp: i.investigated ? i.clueJp : null,
+        recommendedApp: i.investigated ? i.recommendedApp : null,
+        recommendedDefenseMinigame: i.recommendedDefenseMinigame,
+      }));
+
+    // Task Manager 用プロセス一覧（正常プロセス＋紛れ込んだ赤文字プロセス）
+    const processes = [
+      ...NORMAL_PROCESSES.map((p) => ({ ...p, isRogue: false })),
+      ...player.rogueProcesses.map((rp) => ({
+        pid: rp.pid,
+        name: rp.name,
+        cpu: rp.cpu,
+        isRogue: true,
+      })),
+    ];
+
     return {
       elapsedMs: this.elapsedMs,
       status: this.status,
@@ -915,7 +1218,12 @@ export class GameEngine {
         name: player.name,
         role: player.role,
         team: player.team,
+        resource: Math.round(player.resource),
+        maxResource: Math.max(40, BALANCE.RESOURCE_MAX - player.resourceCapPenalty),
         cooldowns: cooldownRemaining,
+        bsodRemainingMs: Math.max(0, player.bsodUntilMs - this.elapsedMs),
+        lagActive: player.rogueProcesses.length > 0,
+        disruptedApps: { ...player.disruptedApps },
       },
       noise: Math.round(this.noise * 10) / 10,
       maxNoiseReached: Math.round(this.maxNoiseReached * 10) / 10,
@@ -933,7 +1241,24 @@ export class GameEngine {
         : {
             title: 'DEFENSE_DIRECTIVE',
             briefingJp:
-              '全セキュリティホールの修正、不正セッションの遮断、足場の排除を完了し、Verification Scan に合格せよ。',
+              '全セキュリティホールの修正、不正セッションの遮断、裏口の排除を完了し、Recovery Center から Verification Scan に合格せよ。',
+            objectives: [
+              {
+                id: 'def-holes',
+                labelJp: 'ネットワークの脆弱性（ホール）をすべて監査・修正する',
+                completed: this.getCleanStateSummary().unpatchedHoles === 0,
+              },
+              {
+                id: 'def-clean',
+                labelJp: '不正セッションと裏口（Foothold）をゼロにする',
+                completed: this.getCleanStateSummary().sessions === 0 && this.getCleanStateSummary().footholds === 0,
+              },
+              {
+                id: 'def-verify',
+                labelJp: 'Recovery Center で Verification Scan に合格する',
+                completed: this.winner === TEAMS.DEFENDER,
+              },
+            ],
           },
       hackerCurrentNodeId: isHacker ? this.hackerState.currentNodeId : null,
       hackerFiles: isHacker
@@ -949,19 +1274,14 @@ export class GameEngine {
               : null,
           }
         : null,
-      alerts: isHacker
-        ? []
-        : this.alerts.slice(-20).map((a) => ({
-            id: a.id,
-            timeMs: a.timeMs,
-            nodeId: a.nodeId,
-            message: a.message,
-            triaged: a.triaged,
-          })),
+      incidents: teamIncidents,
+      osNotifications: this.osNotifications[player.team].slice(-12),
+      processes,
+      teamMails: this.teamMails[player.team].slice(-15),
+      alerts: isHacker ? [] : this.alerts.slice(-15),
       logs: this.logs
         .filter((l) => l.visibleTo === 'ALL' || l.visibleTo === player.team)
         .slice(-40),
-      teamChat: this.teamChats[player.team].slice(-30),
       activeMinigame: activeMg
         ? {
             id: activeMg.id,
@@ -987,25 +1307,30 @@ export class GameEngine {
     return out;
   }
 
+  _pushOsNotification(team, notif) {
+    this.osNotifications[team].push(notif);
+    this._emitEvent('OS_NOTIFICATION', { team, notification: notif });
+  }
+
+  _hasActiveIncident(team, type) {
+    return this.incidents.some((i) => i.targetTeam === team && !i.resolved && i.type === type);
+  }
+
   _addNoise(amount, nodeId, reasonText) {
-    this.noise = Math.min(BALANCE.NOISE_MAX, this.noise + amount);
-    if (this.noise > this.maxNoiseReached) {
-      this.maxNoiseReached = this.noise;
-    }
+    const mult = this.elapsedMs < this.defenderBuffs.exploitDetectionUntilMs ? 1.25 : 1.0;
+    this.noise = Math.min(BALANCE.NOISE_MAX, this.noise + amount * mult);
+    if (this.noise > this.maxNoiseReached) this.maxNoiseReached = this.noise;
     this._appendLog(nodeId, amount >= 12 ? 'WARN' : 'INFO', reasonText, TEAMS.DEFENDER);
 
     if (this.noise >= BALANCE.NOISE_ALERT_THRESHOLD && this.prng.chance(0.45)) {
       this.alertCount += 1;
-      const alert = {
+      this.alerts.push({
         id: `alrt-${this.alertSeq++}`,
         timeMs: this.elapsedMs,
         nodeId,
         message: `SIEM_ALERT: ${reasonText}`,
-        isFalsePositive: false,
         triaged: false,
-      };
-      this.alerts.push(alert);
-      this._emitEvent('DEFENDER_ALERT_RAISED', { alertId: alert.id, nodeId });
+      });
     }
   }
 
@@ -1021,6 +1346,7 @@ export class GameEngine {
       discoveredByHacker: false,
       discoveredByDefender: false,
       patched: false,
+      isDecoy: false,
     };
     targetNode.holes.push(hole);
 
@@ -1029,9 +1355,7 @@ export class GameEngine {
       Math.floor(this.nextDriftIntervalMs * BALANCE.DRIFT_ACCELERATION_FACTOR)
     );
     this.nextDriftAtMs = this.elapsedMs + this.nextDriftIntervalMs;
-
     this._appendLog(targetNode.id, 'WARN', 'CONFIG_DRIFT: System configuration changed', 'ALL');
-    this._emitEvent('VULNERABILITY_DRIFT_OCCURRED', { holeId: hole.id });
   }
 
   _completeObjective(objId) {
@@ -1044,15 +1368,11 @@ export class GameEngine {
 
   _checkHackerVictory() {
     if (this.status !== 'RUNNING') return;
-    const allDone = this.mission.objectives.every((o) => o.completed);
-    if (allDone) {
+    if (this.mission.objectives.every((o) => o.completed)) {
       this.status = 'FINISHED';
       this.winner = TEAMS.HACKER;
       this.winReason = 'OBJECTIVES_COMPLETED';
-      this._emitEvent('MATCH_FINISHED', {
-        winner: this.winner,
-        reason: this.winReason,
-      });
+      this._emitEvent('MATCH_FINISHED', { winner: this.winner, reason: this.winReason });
     }
   }
 
@@ -1066,12 +1386,17 @@ export class GameEngine {
   }
 
   _checkCooldown(player, key) {
-    const readyAt = player.cooldowns[key] ?? 0;
-    return this.elapsedMs >= readyAt;
+    return this.elapsedMs >= (player.cooldowns[key] ?? 0);
   }
 
   _setCooldown(player, key, durationMs) {
     player.cooldowns[key] = this.elapsedMs + durationMs;
+  }
+
+  _consumeResource(player, cost) {
+    if (player.resource < cost) return false;
+    player.resource -= cost;
+    return true;
   }
 
   _appendLog(nodeId, level, text, visibleTo) {

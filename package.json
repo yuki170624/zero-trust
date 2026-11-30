@@ -1,12 +1,13 @@
 {
-  "name": "zero-trust-game",
-  "version": "0.2.0",
-  "description": "ZERO TRUST - Online Cyber Offense/Defense Simulation Game",
+  "name": "zero-trust",
+  "version": "0.3.0",
   "type": "module",
+  "description": "ZERO TRUST - Cyber Offense & Defense Virtual Windows Simulation",
   "scripts": {
-    "test": "node --test test/engine.test.js"
+    "test": "node --test test/*.test.js",
+    "start": "node server/index.js"
   },
-  "engines": {
-    "node": ">=20.0.0"
+  "dependencies": {
+    "ws": "^8.18.0"
   }
 }

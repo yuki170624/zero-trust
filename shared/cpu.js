@@ -1,74 +1,117 @@
 import {
   COMMAND_TYPES,
+  CYBER_ACTIONS,
   DIFFICULTIES,
+  GAME_MODES,
+  INCIDENT_TYPES,
   MINIGAME_GRADES,
-  ROLES,
   TEAMS,
+  getTeamForRole,
 } from './constants.js';
 import { PRNG } from './prng.js';
 
 const DIFFICULTY_PARAMS = {
   [DIFFICULTIES.EASY]: {
-    thinkIntervalMs: 4200,
-    perfectRate: 0.15,
-    failRate: 0.25,
-    falsePositiveChance: 0.2,
+    thinkIntervalMs: 3600,
+    perfectChance: 0.15,
+    failChance: 0.25,
+    attackChance: 0.25,
   },
   [DIFFICULTIES.NORMAL]: {
-    thinkIntervalMs: 2600,
-    perfectRate: 0.35,
-    failRate: 0.12,
-    falsePositiveChance: 0.1,
+    thinkIntervalMs: 2200,
+    perfectChance: 0.35,
+    failChance: 0.12,
+    attackChance: 0.42,
   },
   [DIFFICULTIES.HARD]: {
-    thinkIntervalMs: 1500,
-    perfectRate: 0.65,
-    failRate: 0.04,
-    falsePositiveChance: 0.03,
+    thinkIntervalMs: 1300,
+    perfectChance: 0.60,
+    failChance: 0.04,
+    attackChance: 0.58,
   },
 };
 
-/**
- * Computer (CPU) コントローラー
- * 人間プレイヤーとまったく同じ Command を engine.dispatch() に送る。
- */
 export class CpuController {
   constructor({ playerId, role, difficulty = DIFFICULTIES.NORMAL, seed = 'cpu-seed' }) {
     this.playerId = playerId;
     this.role = role;
+    this.team = getTeamForRole(role);
     this.difficulty = DIFFICULTY_PARAMS[difficulty] ? difficulty : DIFFICULTIES.NORMAL;
     this.params = DIFFICULTY_PARAMS[this.difficulty];
     this.prng = new PRNG(`${seed}-${playerId}`);
-    this.nextActionAtMs = this.params.thinkIntervalMs;
+    this.nextThinkAtMs = 1500;
     this.auditCursor = 0;
   }
 
   update(engine) {
     if (engine.status !== 'RUNNING') return;
-    if (engine.elapsedMs < this.nextActionAtMs) return;
+    if (engine.elapsedMs < this.nextThinkAtMs) return;
+    this.nextThinkAtMs = engine.elapsedMs + this.params.thinkIntervalMs + this.prng.int(-200, 350);
 
-    this.nextActionAtMs = engine.elapsedMs + this.params.thinkIntervalMs + this.prng.int(0, 800);
     const view = engine.getViewFor(this.playerId);
-    if (!view) return;
+    if (!view || view.self.bsodRemainingMs > 0) return;
 
-    if (view.self.team === TEAMS.DEFENDER && this.role === ROLES.RESPONDER) {
-      this._actAsDefenderFighter(engine, view);
-    } else if (view.self.team === TEAMS.HACKER && this.role === ROLES.OPERATOR) {
-      this._actAsHackerFighter(engine, view);
+    // 1. まず自分への攻撃・異常（インシデント）があれば優先対処
+    if (this._handleOwnIncidents(engine, view)) {
+      return;
+    }
+
+    if (this.team === TEAMS.DEFENDER) {
+      this._actAsDefender(engine, view);
+    } else {
+      this._actAsHacker(engine, view);
     }
   }
 
-  _rollGrade() {
-    const r = this.prng.next();
-    if (r < this.params.failRate) return MINIGAME_GRADES.FAIL;
-    if (r < this.params.failRate + this.params.perfectRate) return MINIGAME_GRADES.PERFECT;
-    return MINIGAME_GRADES.GOOD;
+  _handleOwnIncidents(engine, view) {
+    // ステルスプロセス（重くなる攻撃）があればタスクマネージャーで落とす
+    const rogue = view.processes.find((p) => p.isRogue);
+    if (rogue) {
+      engine.dispatch({
+        playerId: this.playerId,
+        type: COMMAND_TYPES.KILL_PROCESS,
+        payload: { pid: rogue.pid },
+      });
+      return true;
+    }
+
+    // アプリ妨害があれば復旧
+    const disruptedApps = Object.keys(view.self.disruptedApps || {});
+    if (disruptedApps.length > 0) {
+      engine.dispatch({
+        playerId: this.playerId,
+        type: COMMAND_TYPES.RECOVER_APP,
+        payload: { appId: disruptedApps[0] },
+      });
+      return true;
+    }
+
+    // その他インシデントを調査・解除
+    const inc = view.incidents[0];
+    if (inc) {
+      if (!inc.investigated) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.INVESTIGATE_INCIDENT,
+          payload: { incidentId: inc.id },
+        });
+        return true;
+      }
+      engine.dispatch({
+        playerId: this.playerId,
+        type: COMMAND_TYPES.RESOLVE_INCIDENT,
+        payload: { incidentId: inc.id, grade: this._rollGrade() },
+      });
+      return true;
+    }
+
+    return false;
   }
 
-  _actAsDefenderFighter(engine, view) {
+  _actAsDefender(engine, view) {
     const cds = view.self.cooldowns || {};
 
-    // 1. 発見済みの足場があれば最優先で除去
+    // 1. 発見済み裏口を除去
     for (const node of view.nodes) {
       if (node.footholds.length > 0 && !cds.REMOVE_FOOTHOLD) {
         engine.dispatch({
@@ -80,7 +123,7 @@ export class CpuController {
       }
     }
 
-    // 2. 発見済みの未修正ホールがあればパッチ適用
+    // 2. 発見済みホールにパッチ
     for (const node of view.nodes) {
       if (node.holes.length > 0 && !cds.PATCH_HOLE) {
         engine.dispatch({
@@ -92,43 +135,30 @@ export class CpuController {
       }
     }
 
-    // 3. 警報が出ている場合、対象ノードのセッション遮断や監査を実行
-    if (view.alerts.length > 0 && view.noise >= 30) {
-      const latestAlert = view.alerts[view.alerts.length - 1];
-      if (!cds.TERMINATE_SESSION && this.prng.chance(0.55)) {
+    // 3. 高ノイズ時は対抗スキル or セッション遮断
+    if (view.noise >= 32 && view.self.resource >= 26 && this.prng.chance(this.params.attackChance)) {
+      const skill = this.prng.pick(['SKILL_TRACE', 'SKILL_COUNTERMEASURE', 'SKILL_LOCKDOWN']);
+      if (!cds[skill]) {
         engine.dispatch({
           playerId: this.playerId,
-          type: COMMAND_TYPES.DEFENDER_TERMINATE_SESSION,
-          payload: { nodeId: latestAlert.nodeId },
-        });
-        return;
-      }
-      if (!cds.ISOLATE_NODE && view.noise >= 65 && this.prng.chance(0.35)) {
-        // 人間らしくたまに誤隔離もする
-        const targetId = this.prng.chance(this.params.falsePositiveChance)
-          ? this.prng.pick(view.nodes).id
-          : latestAlert.nodeId;
-        engine.dispatch({
-          playerId: this.playerId,
-          type: COMMAND_TYPES.DEFENDER_ISOLATE_NODE,
-          payload: { nodeId: targetId },
+          type: COMMAND_TYPES.LAUNCH_CYBER_ACTION,
+          payload: { actionId: skill, nodeId: 'file-01' },
         });
         return;
       }
     }
 
-    // 4. 隔離されたままのノードを一定確率で復旧
-    const isolatedNode = view.nodes.find((n) => n.isolated);
-    if (isolatedNode && view.noise < 35 && this.prng.chance(0.35)) {
+    const latestAlert = view.alerts[view.alerts.length - 1];
+    if (latestAlert && view.noise >= 45 && !cds.TERMINATE_SESSION) {
       engine.dispatch({
         playerId: this.playerId,
-        type: COMMAND_TYPES.DEFENDER_RESTORE_NODE,
-        payload: { nodeId: isolatedNode.id },
+        type: COMMAND_TYPES.DEFENDER_TERMINATE_SESSION,
+        payload: { nodeId: latestAlert.nodeId },
       });
       return;
     }
 
-    // 5. ノードを順番に監査（Audit）してホール・足場を探す
+    // 4. ノード監査
     if (!cds.AUDIT_NODE) {
       const node = view.nodes[this.auditCursor % view.nodes.length];
       this.auditCursor += 1;
@@ -140,7 +170,7 @@ export class CpuController {
       return;
     }
 
-    // 6. ある程度監査が一巡してホールが見当たらなければ Verification Scan を試みる
+    // 5. Verification Scan
     if (this.auditCursor >= view.nodes.length && !cds.VERIFICATION_SCAN && !view.verificationScan?.inProgress) {
       engine.dispatch({
         playerId: this.playerId,
@@ -154,9 +184,29 @@ export class CpuController {
     }
   }
 
-  _actAsHackerFighter(engine, view) {
-    // 段階3でCPUハッカーの詳細AIをさらに拡充する基盤
+  _actAsHacker(engine, view) {
     const cds = view.self.cooldowns || {};
+
+    // 時々相手デスクトップへ同時妨害攻撃を仕掛ける
+    if (view.self.resource >= 30 && this.prng.chance(this.params.attackChance)) {
+      const attackId = this.prng.pick([
+        'MALWARE_INJECT',
+        'STEALTH_TROJAN',
+        'TRAFFIC_FLOOD',
+        'NETWORK_JAMMER',
+        'ACCESS_DISRUPTOR',
+      ]);
+      if (!cds[attackId]) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.LAUNCH_CYBER_ACTION,
+          payload: { actionId: attackId },
+        });
+        return;
+      }
+    }
+
+    // 未侵入なら入口をスキャン → 初期侵入
     if (!view.hackerCurrentNodeId) {
       const entryWithHole = view.nodes.find((n) => n.entryPoint && n.holes.length > 0 && !n.isolated);
       if (entryWithHole && !cds.EXPLOIT) {
@@ -175,6 +225,50 @@ export class CpuController {
           payload: { nodeId: entry.id, stance: 'NORMAL', grade: this._rollGrade() },
         });
       }
+      return;
     }
+
+    // 侵入済みなら file-01 を目指して横展開 → 検索 → 持ち出し
+    const fileNode = view.nodes.find((n) => n.id === 'file-01');
+    if (fileNode && fileNode.activeSessions > 0) {
+      if (!view.hackerFiles?.locatedTargetFile && !cds.FILE_SEARCH) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.HACKER_FILE_SEARCH,
+          payload: { stance: 'NORMAL', grade: this._rollGrade() },
+        });
+        return;
+      }
+      if (view.hackerFiles?.locatedTargetFile && !cds.EXFIL_CHUNK) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.HACKER_EXFILTRATE,
+          payload: { stance: 'NORMAL', grade: this._rollGrade() },
+        });
+        return;
+      }
+    }
+
+    const cur = view.nodes.find((n) => n.id === view.hackerCurrentNodeId);
+    if (cur && !cds.LATERAL_MOVE) {
+      const nextId =
+        cur.neighbors.find((id) => id === 'file-01') ||
+        cur.neighbors.find((id) => id === 'pc-01' || id === 'pc-02') ||
+        this.prng.pick(cur.neighbors);
+      if (nextId) {
+        engine.dispatch({
+          playerId: this.playerId,
+          type: COMMAND_TYPES.HACKER_LATERAL_MOVE,
+          payload: { targetNodeId: nextId, stance: 'NORMAL', grade: this._rollGrade() },
+        });
+      }
+    }
+  }
+
+  _rollGrade() {
+    const r = this.prng.next();
+    if (r < this.params.failChance) return MINIGAME_GRADES.FAIL;
+    if (r < this.params.failChance + this.params.perfectChance) return MINIGAME_GRADES.PERFECT;
+    return MINIGAME_GRADES.GOOD;
   }
 }

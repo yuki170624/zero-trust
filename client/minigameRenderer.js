@@ -2,31 +2,31 @@ import { MINIGAME_TYPES } from '../shared/constants.js';
 import { sound } from './audio.js';
 
 /**
- * 8種類の基本ミニゲームUI描画＆入力処理
- * 演出ルールに従い、フラットで静かなPC端末風UIで実装する。
+ * 12種類の直感＆コマンドミニゲームUI
+ * サウンドなしでも100%遊べる視覚重視・フラットPC端末風UI
  */
 export class MinigameRenderer {
   constructor(modalEl, handlers) {
     this.modalEl = modalEl;
     this.handlers = handlers; // { onSubmit(minigameId, answer), onStepAction(minigameId, payload), onCancel() }
     this.currentId = null;
-    this.lastPortMineSig = '';
+    this.lastStepSig = '';
     this.rafId = null;
     this.syncPos = 0;
     this.syncDir = 1;
-    this.memorizeTimer = null;
+    this.revealTimer = null;
   }
 
   clear() {
     this.currentId = null;
-    this.lastPortMineSig = '';
+    this.lastStepSig = '';
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    if (this.memorizeTimer) {
-      clearTimeout(this.memorizeTimer);
-      this.memorizeTimer = null;
+    if (this.revealTimer) {
+      clearTimeout(this.revealTimer);
+      this.revealTimer = null;
     }
     this.modalEl.classList.add('hidden');
     this.modalEl.innerHTML = '';
@@ -40,7 +40,6 @@ export class MinigameRenderer {
 
     this.modalEl.classList.remove('hidden');
 
-    // 同じミニゲームセッションなら経過バーと差分だけ更新（クリックや入力フォーカスを邪魔しない）
     if (this.currentId === mg.id) {
       const bar = this.modalEl.querySelector('.mg-timer-fill');
       const timeText = this.modalEl.querySelector('.mg-timer-text');
@@ -50,22 +49,20 @@ export class MinigameRenderer {
         bar.style.width = `${pct}%`;
         timeText.textContent = `${(rem / 1000).toFixed(1)}s`;
       }
-      if (mg.type === MINIGAME_TYPES.PORT_MINE) {
-        this._updatePortMineGrid(mg);
-      }
+      this._updateIncrementalState(mg);
       return;
     }
 
     this.currentId = mg.id;
-    this.lastPortMineSig = '';
+    this.lastStepSig = '';
     if (this.rafId) cancelAnimationFrame(this.rafId);
-    if (this.memorizeTimer) clearTimeout(this.memorizeTimer);
+    if (this.revealTimer) clearTimeout(this.revealTimer);
 
     const payload = mg.clientPayload || {};
     this.modalEl.innerHTML = `
       <div class="mg-dialog">
         <div class="os-win-header">
-          <span>TASK_EXECUTION // ${mg.type}</span>
+          <span>SECURITY_GIMMICK // ${mg.type}</span>
           <button type="button" class="os-win-btn" id="mg-cancel-btn">[ABORT]</button>
         </div>
         <div class="mg-body">
@@ -88,85 +85,374 @@ export class MinigameRenderer {
     this._mountStage(stage, mg);
   }
 
+  _updateIncrementalState(mg) {
+    const p = mg.clientPayload || {};
+    if (mg.type === MINIGAME_TYPES.LIGHTS_OUT) {
+      const sig = JSON.stringify(p.grid || []);
+      if (sig === this.lastStepSig) return;
+      this.lastStepSig = sig;
+      const movesEl = this.modalEl.querySelector('#mg-lo-moves');
+      if (movesEl) movesEl.textContent = `手数: ${p.moves || 0} 回`;
+      this.modalEl.querySelectorAll('.mg-lo-cell').forEach((btn, idx) => {
+        const isOn = Boolean(p.grid[idx]);
+        btn.classList.toggle('is-on', isOn);
+        btn.textContent = isOn ? 'ON' : 'OFF';
+      });
+    } else if (mg.type === MINIGAME_TYPES.GRID_MEMORY) {
+      const sig = JSON.stringify(p.selected || []);
+      if (sig === this.lastStepSig) return;
+      this.lastStepSig = sig;
+      const selSet = new Set(p.selected || []);
+      this.modalEl.querySelectorAll('.mg-gm-cell').forEach((btn, idx) => {
+        if (selSet.has(idx)) {
+          btn.classList.add('is-hit');
+          btn.disabled = true;
+          btn.textContent = 'OK';
+        }
+      });
+    } else if (mg.type === MINIGAME_TYPES.NUMBER_SEQUENCE) {
+      const sig = `${p.nextNum}:${JSON.stringify(p.solvedCells || [])}`;
+      if (sig === this.lastStepSig) return;
+      this.lastStepSig = sig;
+      const statusEl = this.modalEl.querySelector('#mg-ns-status');
+      if (statusEl) statusEl.textContent = `次に押す番号: ${p.nextNum}`;
+      const solved = new Set(p.solvedCells || []);
+      this.modalEl.querySelectorAll('.mg-ns-cell').forEach((btn, idx) => {
+        if (solved.has(idx)) {
+          btn.classList.add('is-hit');
+          btn.disabled = true;
+          const item = (p.items || []).find((it) => it.cellIdx === idx);
+          btn.textContent = item ? String(item.num) : 'OK';
+        }
+      });
+    } else if (mg.type === MINIGAME_TYPES.WIRE_BYPASS) {
+      const sig = JSON.stringify(p.connectedIds || []);
+      if (sig === this.lastStepSig) return;
+      this.lastStepSig = sig;
+      const done = new Set(p.connectedIds || []);
+      this.modalEl.querySelectorAll('[data-wire-side]').forEach((btn) => {
+        if (done.has(btn.dataset.wireId)) {
+          btn.classList.add('is-connected');
+          btn.disabled = true;
+        }
+      });
+    }
+  }
+
   _mountStage(stage, mg) {
     const p = mg.clientPayload || {};
 
     switch (mg.type) {
-      case MINIGAME_TYPES.COMMAND_TYPING: {
+      // 1. Hacking Device (文字・記号の並び探し)
+      case MINIGAME_TYPES.HACKING_DEVICE: {
+        const targetHtml = (p.targetSequence || [])
+          .map((tok) => `<span class="mg-hd-target-tok">${escapeHtml(tok)}</span>`)
+          .join('');
+        const cellsHtml = (p.cells || [])
+          .map(
+            (tok, idx) =>
+              `<button type="button" class="mg-hd-cell" data-idx="${idx}">${escapeHtml(tok)}</button>`
+          )
+          .join('');
         stage.innerHTML = `
-          <div class="mg-code-box" id="mg-cmd-target">${escapeHtml(p.commandText)}</div>
-          <form id="mg-form" class="mg-form-row">
-            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="コマンドを入力..." />
-            <button type="submit" class="os-btn primary">EXECUTE</button>
-          </form>
+          <div class="mg-hd-banner">TARGET SEQUENCE: ${targetHtml}</div>
+          <div class="mg-hd-grid" style="grid-template-columns: repeat(${p.cols || 8}, 1fr);">${cellsHtml}</div>
         `;
-        this._bindTextForm(stage, mg.id);
+        stage.querySelectorAll('.mg-hd-cell').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            sound.uiClick();
+            this.handlers.onSubmit(mg.id, Number(btn.dataset.idx));
+          });
+        });
         break;
       }
 
-      case MINIGAME_TYPES.STREAM_TYPING: {
-        const linesHtml = (p.lines || []).map((l) => `<div class="mg-log-line">${escapeHtml(l)}</div>`).join('');
-        stage.innerHTML = `
-          <div class="mg-log-box">${linesHtml}</div>
-          <form id="mg-form" class="mg-form-row">
-            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(p.targetPrefix)}..." />
-            <button type="submit" class="os-btn primary">SUBMIT</button>
-          </form>
-        `;
-        this._bindTextForm(stage, mg.id);
-        break;
-      }
+      // 2. Laptop Hack (番号記憶＋図形・色クイズ 日英併記)
+      case MINIGAME_TYPES.LAPTOP_HACK: {
+        const cards = p.cards || [];
+        const phase1Html = cards
+          .map(
+            (c) => `
+            <div class="mg-lh-card">
+              <div class="mg-lh-num">${c.number}</div>
+              <div class="mg-hint-box">位置 #${c.number}</div>
+            </div>
+          `
+          )
+          .join('');
 
-      case MINIGAME_TYPES.MEMORIZE_TYPE: {
-        stage.innerHTML = `
-          <div class="mg-code-box mg-secret-box" id="mg-secret">${escapeHtml(p.secretKey)}</div>
-          <form id="mg-form" class="mg-form-row">
-            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="記憶したキーを入力..." disabled />
-            <button type="submit" class="os-btn primary" id="mg-submit-btn" disabled>VERIFY</button>
-          </form>
-        `;
-        const secretBox = stage.querySelector('#mg-secret');
-        const input = stage.querySelector('#mg-input');
-        const submitBtn = stage.querySelector('#mg-submit-btn');
+        stage.innerHTML = `<div class="mg-lh-row" id="mg-lh-cards">${phase1Html}</div><div id="mg-lh-quiz" class="hidden"></div>`;
 
-        this.memorizeTimer = setTimeout(() => {
+        this.revealTimer = setTimeout(() => {
           if (this.currentId !== mg.id) return;
-          secretBox.textContent = '****-**** [MASKED]';
-          input.disabled = false;
-          submitBtn.disabled = false;
-          input.focus();
-        }, p.revealDurationMs || 3500);
+          const cardsEl = stage.querySelector('#mg-lh-cards');
+          const quizEl = stage.querySelector('#mg-lh-quiz');
+          if (!cardsEl || !quizEl) return;
 
+          cardsEl.innerHTML = cards
+            .map(
+              (c) => `
+              <div class="mg-lh-card" style="background:${c.bgColor.css}22; border-color:${c.bgColor.css};">
+                <div class="mg-lh-shape" style="color:${c.shapeColor.css};">${renderShapeGlyph(c.shape.key)}</div>
+                <div style="font-size:12px; color:${c.shapeColor.css}; font-weight:bold;">
+                  ${escapeHtml(c.shape.jp)} / ${escapeHtml(c.shape.en)}
+                </div>
+                <div style="font-size:11px; color:var(--fg-diagram);">
+                  図形色: ${escapeHtml(c.shapeColor.jp)} (${escapeHtml(c.shapeColor.en)})<br>
+                  背景色: ${escapeHtml(c.bgColor.jp)} (${escapeHtml(c.bgColor.en)})
+                </div>
+              </div>
+            `
+            )
+            .join('');
+
+          const buildSelect = (id, q) => {
+            const opts = (q.options || [])
+              .map((o) => `<option value="${escapeHtml(o.key)}">${escapeHtml(o.text)}</option>`)
+              .join('');
+            return `
+              <div class="mg-lh-qblock">
+                <label for="${id}"><strong>${escapeHtml(q.labelJp)}</strong></label>
+                <select id="${id}" class="os-select" style="width:100%; margin-top:4px;">${opts}</select>
+              </div>
+            `;
+          };
+
+          quizEl.classList.remove('hidden');
+          quizEl.innerHTML = `
+            <div class="mg-lh-quiz-grid">
+              ${buildSelect('mg-lh-a1', p.q1)}
+              ${buildSelect('mg-lh-a2', p.q2)}
+            </div>
+            <button type="button" id="mg-lh-submit" class="os-btn primary" style="width:100%; margin-top:10px;">VERIFY ANSWERS</button>
+          `;
+
+          quizEl.querySelector('#mg-lh-submit').addEventListener('click', () => {
+            sound.uiClick();
+            const a1 = quizEl.querySelector('#mg-lh-a1').value;
+            const a2 = quizEl.querySelector('#mg-lh-a2').value;
+            this.handlers.onSubmit(mg.id, { a1, a2 });
+          });
+        }, p.revealMs || 3200);
+        break;
+      }
+
+      // 3. 4x4 Lights Out
+      case MINIGAME_TYPES.LIGHTS_OUT: {
+        const size = p.size || 4;
+        const grid = p.grid || [];
+        const cells = grid
+          .map(
+            (on, idx) =>
+              `<button type="button" class="mg-lo-cell ${on ? 'is-on' : ''}" data-idx="${idx}">${on ? 'ON' : 'OFF'}</button>`
+          )
+          .join('');
+        stage.innerHTML = `
+          <div id="mg-lo-moves" class="mg-hint-box">手数: ${p.moves || 0} 回（すべて OFF にすると解除）</div>
+          <div class="mg-lo-grid" style="grid-template-columns: repeat(${size}, 1fr);">${cells}</div>
+        `;
+        stage.querySelectorAll('.mg-lo-cell').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            sound.uiClick();
+            this.handlers.onStepAction(mg.id, { cellIndex: Number(btn.dataset.idx) });
+          });
+        });
+        break;
+      }
+
+      // 4. Grid Memory (5x5 Thermite風)
+      case MINIGAME_TYPES.GRID_MEMORY: {
+        const size = p.size || 5;
+        const targetSet = new Set(p.targets || []);
+        let cellsHtml = '';
+        for (let i = 0; i < size * size; i++) {
+          const lit = targetSet.has(i);
+          cellsHtml += `<button type="button" class="mg-gm-cell ${lit ? 'is-preview' : ''}" data-idx="${i}" disabled>${lit ? '■' : ''}</button>`;
+        }
+        stage.innerHTML = `
+          <div id="mg-gm-status" class="mg-hint-box">光っている場所を記憶中...</div>
+          <div class="mg-gm-grid" style="grid-template-columns: repeat(${size}, 1fr);">${cellsHtml}</div>
+        `;
+        this.revealTimer = setTimeout(() => {
+          if (this.currentId !== mg.id) return;
+          const st = stage.querySelector('#mg-gm-status');
+          if (st) st.textContent = '記憶した5つのマスをクリックしてください！';
+          stage.querySelectorAll('.mg-gm-cell').forEach((btn) => {
+            btn.classList.remove('is-preview');
+            btn.textContent = '';
+            btn.disabled = false;
+            btn.addEventListener('click', () => {
+              sound.uiClick();
+              this.handlers.onStepAction(mg.id, { cellIndex: Number(btn.dataset.idx) });
+            });
+          });
+        }, p.revealMs || 3000);
+        break;
+      }
+
+      // 5. Number Sequence (1〜5 順押し)
+      case MINIGAME_TYPES.NUMBER_SEQUENCE: {
+        const itemMap = new Map((p.items || []).map((it) => [it.cellIdx, it.num]));
+        let cellsHtml = '';
+        for (let i = 0; i < 12; i++) {
+          const num = itemMap.get(i);
+          cellsHtml += `<button type="button" class="mg-ns-cell ${num ? 'has-num' : ''}" data-idx="${i}" disabled>${num ?? ''}</button>`;
+        }
+        stage.innerHTML = `
+          <div id="mg-ns-status" class="mg-hint-box">1〜5の数字の場所を記憶中...</div>
+          <div class="mg-ns-grid">${cellsHtml}</div>
+        `;
+        this.revealTimer = setTimeout(() => {
+          if (this.currentId !== mg.id) return;
+          const st = stage.querySelector('#mg-ns-status');
+          if (st) st.textContent = '次に押す番号: 1';
+          stage.querySelectorAll('.mg-ns-cell').forEach((btn) => {
+            btn.classList.remove('has-num');
+            btn.textContent = '?';
+            btn.disabled = false;
+            btn.addEventListener('click', () => {
+              sound.uiClick();
+              this.handlers.onStepAction(mg.id, { cellIndex: Number(btn.dataset.idx) });
+            });
+          });
+        }, p.revealMs || 3000);
+        break;
+      }
+
+      // 6. Pattern Match (3段照合)
+      case MINIGAME_TYPES.PATTERN_MATCH: {
+        const symbols = p.symbols || [];
+        const targetRows = p.targetRows || [0, 0, 0];
+        const current = [...(p.currentRows || [1, 1, 1])];
+
+        const renderRows = () => {
+          stage.innerHTML = `
+            <div class="mg-pm-wrap">
+              <div>
+                <div class="mg-hint-box">TARGET (見本)</div>
+                ${targetRows.map((idx) => `<div class="mg-pm-box">${escapeHtml(symbols[idx])}</div>`).join('')}
+              </div>
+              <div>
+                <div class="mg-hint-box">YOUR INPUT (左右で合わせる)</div>
+                ${current
+                  .map(
+                    (idx, r) => `
+                  <div class="mg-pm-ctrl">
+                    <button type="button" class="os-btn" data-dir="-1" data-row="${r}">&lt;</button>
+                    <div class="mg-pm-box">${escapeHtml(symbols[idx])}</div>
+                    <button type="button" class="os-btn" data-dir="1" data-row="${r}">&gt;</button>
+                  </div>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+            <button type="button" id="mg-pm-lock" class="os-btn primary" style="width:100%; margin-top:10px;">LOCK PATTERN</button>
+          `;
+          stage.querySelectorAll('[data-dir]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              sound.uiClick();
+              const r = Number(btn.dataset.row);
+              const d = Number(btn.dataset.dir);
+              current[r] = (current[r] + d + symbols.length) % symbols.length;
+              renderRows();
+            });
+          });
+          stage.querySelector('#mg-pm-lock').addEventListener('click', () => {
+            sound.uiClick();
+            this.handlers.onSubmit(mg.id, current);
+          });
+        };
+        renderRows();
+        break;
+      }
+
+      // 7. Wire Bypass (色・記号の配線つなぎ)
+      case MINIGAME_TYPES.WIRE_BYPASS: {
+        let selectedLeftId = null;
+        const leftHtml = (p.leftOrder || [])
+          .map(
+            (w) =>
+              `<button type="button" class="mg-wire-btn" data-wire-side="L" data-wire-id="${w.id}" style="border-color:${w.css}; color:${w.css};">${escapeHtml(w.label)}</button>`
+          )
+          .join('');
+        const rightHtml = (p.rightOrder || [])
+          .map(
+            (w) =>
+              `<button type="button" class="mg-wire-btn" data-wire-side="R" data-wire-id="${w.id}" style="border-color:${w.css}; color:${w.css};">${escapeHtml(w.label)}</button>`
+          )
+          .join('');
+        stage.innerHTML = `
+          <div id="mg-wire-status" class="mg-hint-box">左側の端子を1つ選んでください</div>
+          <div class="mg-wire-cols">
+            <div class="mg-wire-col">${leftHtml}</div>
+            <div class="mg-wire-col">${rightHtml}</div>
+          </div>
+        `;
+        stage.querySelectorAll('[data-wire-side="L"]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            sound.uiClick();
+            selectedLeftId = btn.dataset.wireId;
+            stage.querySelectorAll('[data-wire-side="L"]').forEach((b) => b.classList.remove('is-selected'));
+            btn.classList.add('is-selected');
+            const st = stage.querySelector('#mg-wire-status');
+            if (st) st.textContent = `選択中: [${selectedLeftId}] → 右側の同じ端子をクリック`;
+          });
+        });
+        stage.querySelectorAll('[data-wire-side="R"]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!selectedLeftId) return;
+            sound.uiClick();
+            if (btn.dataset.wireId === selectedLeftId) {
+              this.handlers.onStepAction(mg.id, { wireId: selectedLeftId });
+              selectedLeftId = null;
+              stage.querySelectorAll('[data-wire-side="L"]').forEach((b) => b.classList.remove('is-selected'));
+            } else {
+              this.handlers.onStepAction(mg.id, { wireId: 'WRONG_WIRE' });
+            }
+          });
+        });
+        break;
+      }
+
+      // 8. Keypad Hack (暗証番号メモリー)
+      case MINIGAME_TYPES.KEYPAD_HACK: {
+        stage.innerHTML = `
+          <div class="mg-code-box" id="mg-pin-box">${escapeHtml(p.pin)}</div>
+          <form id="mg-form" class="mg-form-row">
+            <input type="text" id="mg-input" class="os-input" autocomplete="off" placeholder="暗証番号を入力..." disabled />
+            <button type="submit" id="mg-pin-btn" class="os-btn primary" disabled>UNLOCK</button>
+          </form>
+        `;
+        const box = stage.querySelector('#mg-pin-box');
+        const input = stage.querySelector('#mg-input');
+        const btn = stage.querySelector('#mg-pin-btn');
+        this.revealTimer = setTimeout(() => {
+          if (this.currentId !== mg.id) return;
+          box.textContent = '***** [HIDDEN]';
+          input.disabled = false;
+          btn.disabled = false;
+          input.focus();
+        }, p.revealMs || 3000);
         this._bindTextForm(stage, mg.id, false);
         break;
       }
 
-      case MINIGAME_TYPES.QUERY_CRAFTING: {
+      // 9. Command Typing (ガイド付きコマンド入力)
+      case MINIGAME_TYPES.COMMAND_TYPING: {
         stage.innerHTML = `
-          <div class="mg-hint-box">構文例: <code>${escapeHtml(p.syntaxExample)}</code></div>
+          <div class="mg-code-box">${escapeHtml(p.commandText)}</div>
           <form id="mg-form" class="mg-form-row">
-            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="dept=... AND year=..." />
-            <button type="submit" class="os-btn primary">RUN QUERY</button>
+            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="上のコマンドを入力..." />
+            <button type="submit" class="os-btn primary">EXECUTE</button>
           </form>
         `;
-        this._bindTextForm(stage, mg.id);
+        this._bindTextForm(stage, mg.id, true);
         break;
       }
 
-      case MINIGAME_TYPES.CIPHER_DECODE: {
-        stage.innerHTML = `
-          <div class="mg-code-box">ENCRYPTED: <strong>${escapeHtml(p.encodedText)}</strong> (SHIFT: ${escapeHtml(p.shiftHint)})</div>
-          <div class="mg-hint-box">参照: A B C D E F G H I J K L M N O P Q R S T U V W X Y Z</div>
-          <form id="mg-form" class="mg-form-row">
-            <input type="text" id="mg-input" class="os-input" autocomplete="off" spellcheck="false" placeholder="復号した英単語を入力..." />
-            <button type="submit" class="os-btn primary">DECODE</button>
-          </form>
-        `;
-        this._bindTextForm(stage, mg.id);
-        break;
-      }
-
-      case MINIGAME_TYPES.LOG_SPOTTING: {
+      // 10. Log Anomaly (異常ログ行タップ)
+      case MINIGAME_TYPES.LOG_ANOMALY: {
         const btns = (p.lines || [])
           .map(
             (line, idx) =>
@@ -183,15 +469,31 @@ export class MinigameRenderer {
         break;
       }
 
-      case MINIGAME_TYPES.PORT_MINE: {
+      // 11. Traffic Filter (異常通信の仕分け遮断)
+      case MINIGAME_TYPES.TRAFFIC_FILTER: {
+        const rows = (p.packets || [])
+          .map(
+            (pkt) => `
+            <label class="mg-tf-row">
+              <input type="checkbox" class="mg-tf-chk" value="${pkt.index}" />
+              <span>${escapeHtml(pkt.label)}</span>
+            </label>
+          `
+          )
+          .join('');
         stage.innerHTML = `
-          <div class="mg-port-status" id="mg-port-status"></div>
-          <div class="mg-port-grid" id="mg-port-grid"></div>
+          <div class="mg-tf-list">${rows}</div>
+          <button type="button" id="mg-tf-submit" class="os-btn primary" style="width:100%; margin-top:10px;">BLOCK SELECTED</button>
         `;
-        this._updatePortMineGrid(mg);
+        stage.querySelector('#mg-tf-submit').addEventListener('click', () => {
+          sound.uiClick();
+          const checked = [...stage.querySelectorAll('.mg-tf-chk:checked')].map((el) => Number(el.value));
+          this.handlers.onSubmit(mg.id, checked);
+        });
         break;
       }
 
+      // 12. Sync Timing (タイミング止め)
       case MINIGAME_TYPES.SYNC_TIMING:
       default: {
         stage.innerHTML = `
@@ -234,41 +536,6 @@ export class MinigameRenderer {
     }
   }
 
-  _updatePortMineGrid(mg) {
-    const p = mg.clientPayload || {};
-    const sig = JSON.stringify(p.revealedCells || []) + '|' + Boolean(p.hitMine);
-    if (sig === this.lastPortMineSig) return;
-    this.lastPortMineSig = sig;
-
-    const gridEl = this.modalEl.querySelector('#mg-port-grid');
-    const statusEl = this.modalEl.querySelector('#mg-port-status');
-    if (!gridEl || !statusEl) return;
-
-    const revealedMap = new Map((p.revealedCells || []).map((c) => [c.index, c.adjacentMines]));
-    statusEl.textContent = `OPENED SAFE PORTS: ${revealedMap.size} / ${p.targetSafeCount}`;
-
-    gridEl.innerHTML = '';
-    const total = (p.gridSize || 4) * (p.gridSize || 4);
-    for (let i = 0; i < total; i++) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mg-port-cell';
-      const portNum = 8000 + i * 17;
-      if (revealedMap.has(i)) {
-        btn.classList.add('is-open');
-        btn.disabled = true;
-        btn.textContent = `:${portNum} [${revealedMap.get(i)}]`;
-      } else {
-        btn.textContent = `:${portNum}`;
-        btn.addEventListener('click', () => {
-          sound.uiClick();
-          this.handlers.onStepAction(mg.id, { cellIndex: i });
-        });
-      }
-      gridEl.appendChild(btn);
-    }
-  }
-
   _bindTextForm(stage, minigameId, autoFocus = true) {
     const form = stage.querySelector('#mg-form');
     const input = stage.querySelector('#mg-input');
@@ -288,6 +555,14 @@ export class MinigameRenderer {
       });
     }
   }
+}
+
+function renderShapeGlyph(key) {
+  if (key === 'SQUARE') return '■';
+  if (key === 'CIRCLE') return '●';
+  if (key === 'TRIANGLE') return '▲';
+  if (key === 'DIAMOND') return '◆';
+  return '■';
 }
 
 function escapeHtml(str) {
